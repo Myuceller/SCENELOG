@@ -4,7 +4,7 @@ import { ApiError } from "@/server/http/errors";
 
 const id = z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/);
 const score = z.number().min(0).max(5).refine((value) => Math.abs(value * 10 - Math.round(value * 10)) < 1e-8);
-const movie = z.object({
+export const movie = z.object({
   id, title: z.string().min(1).max(300), originalTitle: z.string().max(300),
   year: z.number().int().min(1800).max(2200).nullable(),
   genres: z.array(z.string().max(50)).max(30), rating: score.nullable(),
@@ -42,7 +42,7 @@ export const MAX_RECORD_BYTES = 64_000;
 export function readArchiveBody(request: Request) { return readJsonBody(request, writeSchema, MAX_ARCHIVE_BYTES); }
 export function readRecordBody(request: Request) { return readJsonBody(request, recordSchema, MAX_RECORD_BYTES); }
 export function readWatchlistBody(request: Request) { return readJsonBody(request, watchlistSchema, MAX_RECORD_BYTES); }
-async function readJsonBody<T>(request: Request, schema: z.ZodType<T>, maxBytes: number): Promise<T> {
+export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>, maxBytes: number): Promise<T> {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     throw new ApiError(415, "JSON_REQUIRED", "JSON 형식으로 요청해 주세요.");
   }

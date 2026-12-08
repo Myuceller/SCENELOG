@@ -39,7 +39,7 @@ export function AccountSettings() {
   const emailLogin = user.identities?.some(identity => identity.provider === "email");
 
   return <main id="main" className={styles.page}>
-    <Link href="/" className={styles.back}><ArrowLeft size={18} aria-hidden="true" />SceneLog</Link>
+    <Link href="/app" className={styles.back}><ArrowLeft size={18} aria-hidden="true" />SceneLog</Link>
     <h1>설정</h1>
     <section className={styles.card} aria-labelledby="account-heading">
       <h2 id="account-heading">계정</h2>

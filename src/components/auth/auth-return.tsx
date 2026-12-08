@@ -32,7 +32,7 @@ export function AuthReturn({ resetPassword = false }: { resetPassword?: boolean 
         if (!active) return;
         window.history.replaceState(null, "", window.location.pathname);
         if (resetPassword) setReady(true);
-        else window.location.replace("/");
+        else window.location.replace("/app");
       } catch {
         if (active) setError("인증 링크가 만료되었거나 확인할 수 없습니다. 요청했던 브라우저에서 열거나 다시 요청해 주세요.");
       }

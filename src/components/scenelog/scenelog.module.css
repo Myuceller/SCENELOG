@@ -597,3 +597,6 @@
   .collectionToolbar .segmented>button { padding:0 8px; gap:4px; font-size:12px; }
   .collectionToolbar .segmented>button svg { width:14px; height:14px; }
 }
+
+.guestNotice { margin:0; padding:16px 24px; background:#f0eee9; color:#4e493f; text-align:center; font-size:14px; line-height:1.8; }
+.guestNotice a { text-decoration:underline; margin-left:10px; }

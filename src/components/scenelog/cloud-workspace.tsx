@@ -1,6 +1,9 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
+import { LoginForm } from "@/components/auth/login-screen";
+import { PublicCommunity } from "@/components/public/public-community";
 import dynamic from "next/dynamic";
 import { movies as sampleCatalog } from "@/data/movies";
 
@@ -69,7 +72,7 @@ function readView(): View {
 }
 
 function WorkspaceHeader({ user, view, navigate, saving = false, stats, onOpenMovie, profile, incomingRequests, accountLoading = false }: {
-  user: User; view: View; navigate: (view: View) => void; saving?: boolean;
+  user: User | null; view: View; navigate: (view: View) => void; saving?: boolean;
   stats?: { ratedMovies: number; reviews: number };
   onOpenMovie?: (movie: Movie) => void;
   profile?: OwnProfile; incomingRequests: number; accountLoading?: boolean;
@@ -80,19 +83,23 @@ function WorkspaceHeader({ user, view, navigate, saving = false, stats, onOpenMo
     <header className={styles.header}><div className={styles.headerInner}>
       <a href="#discover" className={styles.logo} onClick={e => { e.preventDefault(); navigate("discover"); }} aria-label="SceneLog 홈"><span className={styles.logoMark}><i /><i /><i /><i /></span>SceneLog<span className={styles.registered}>®</span></a>
       <MainNav items={views} view={view} navigate={navigate} labelFor={item => item.id === "friends" && incomingRequests > 0 ? `친구들, 받은 친구 요청 ${incomingRequests}개` : item.label} extra={item => item.id === "friends" ? <RequestBadge count={incomingRequests} /> : null} />
-      <div className={styles.headerActions}><button className={`${styles.printNav} ${view === "print" ? styles.activePrintNav : ""}`} aria-label="프린트룸" onClick={() => navigate("print")}><Printer size={17} /><span>프린트룸</span></button>{onOpenMovie ? <GlobalSearch userId={user.id} onMovie={onOpenMovie} onUser={setProfileId} /> : <button type="button" className={styles.printNav} aria-label="통합 검색 준비 중" disabled><Search size={19} /></button>}<AuthControls user={user} profile={profile} loading={accountLoading} disabled={saving} stats={stats} onOpenCollection={() => navigate("collection")} /></div>
+      <div className={styles.headerActions}><button className={`${styles.printNav} ${view === "print" ? styles.activePrintNav : ""}`} aria-label="프린트룸" onClick={() => navigate("print")}><Printer size={17} /><span>프린트룸</span></button>{user && onOpenMovie ? <GlobalSearch userId={user.id} onMovie={onOpenMovie} onUser={setProfileId} /> : <Link className={styles.printNav} href="/films" aria-label="영화 검색"><Search size={19} /></Link>}{user ? <AuthControls user={user} profile={profile} loading={accountLoading} disabled={saving} stats={stats} onOpenCollection={() => navigate("collection")} /> : <Link className={styles.blackButton} href="/login">로그인</Link>}</div>
     </div></header>
-    {profileId && onOpenMovie && <UserProfileDialog key={profileId} userId={user.id} profileId={profileId} onClose={() => setProfileId(null)} onMovie={onOpenMovie} />}
+    {user && profileId && onOpenMovie && <UserProfileDialog key={profileId} userId={user.id} profileId={profileId} onClose={() => setProfileId(null)} onMovie={onOpenMovie} />}
   </>;
 }
 
 export function CloudWorkspace({ user, store }: { user: User; store: WorkspaceStore }) {
   return <SceneLogWorkspace store={store} user={user} />;
 }
-function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User }) {
+const guestState: SceneState = { version: 1, userId: "", logs: [], catalog: [], watchlist: [], friends: [], recommendations: [], groups: [], comments: [] };
+const guestStore: WorkspaceStore = { state: guestState, update: async () => false, saveRecord: async () => false, saveWatchlist: async () => false };
+export function GuestWorkspace() { return <SceneLogWorkspace store={guestStore} user={null} />; }
+
+function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User | null }) {
   const { state, update, saveRecord, saveWatchlist, storageError, saving = false, error, reload } = store;
-  const { profile, loading: profileLoading } = useOwnProfile(user.id);
-  const incomingRequests = useFriendRequests(user.id);
+  const { profile, loading: profileLoading } = useOwnProfile(user?.id);
+  const incomingRequests = useFriendRequests(user?.id);
   const accountName = profile?.displayName || user?.user_metadata?.full_name || "나의 계정";
   const view = useSyncExternalStore(subscribeView, readView, () => "discover" as View);
   // Moving to a menu further right slides the page in from the right, and the other way round. Derived while rendering, so no ref is read.
@@ -101,6 +108,14 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     const order = [...views.map(item => item.id), "print"] as View[];
     setPane({ view, dir: order.indexOf(view) > order.indexOf(pane.view) ? "forward" : "back" });
   }
+  const [loginOpen, setLoginOpen] = useState(false);
+  const requireLogin = () => {
+    if (user) return false;
+    if (selected && /^\d+$/.test(selected.movie.id)) {
+      const url = new URL(location.href); url.searchParams.set("movie", selected.movie.id); history.replaceState(null, "", url);
+    }
+    setLoginOpen(true); return true;
+  };
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [toast, setToast] = useState("");
@@ -120,6 +135,15 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
   const [pickerApiQuery, setPickerApiQuery] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
   const detailRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("movie");
+    if (!id || !/^[1-9]\d*$/.test(id)) return;
+    const controller = new AbortController();
+    fetchMovieDetail(id, controller.signal).then(movie => {
+      if (!controller.signal.aborted) setSelected({ movie: normalizeMovie(movie) });
+    }).catch(() => { if (!controller.signal.aborted) setToast("영화 상세를 불러오지 못했어요. 다시 검색해 주세요."); });
+    return () => controller.abort();
+  }, []);
   const catalog = useMovies(apiQuery, page, libraryMode === "tmdb" && view === "discover" && filter === "all");
   const pickerCatalog = useMovies(pickerApiQuery, pickerPage, libraryMode === "tmdb" && picker);
   useEffect(() => {
@@ -164,6 +188,7 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
   function changeLibrary(mode: LibraryMode) { setLibraryMode(mode); setPage(1); setPickerPage(1); }
   function cancelDetail() { detailRequest.current?.abort(); setDetailLoading(false); }
   async function toggleWatchlist(movieId: string, onlyAdd = false) {
+    if (requireLogin()) return;
     const exists = watchlist.some(w => w.movieId === movieId);
     if (onlyAdd && exists) return;
     const movie = selected?.movie.id === movieId ? selected.movie : movies.find(item => item.id === movieId);
@@ -172,8 +197,9 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     if (!success) return;
     notify(exists ? "보고 싶은 영화에서 꺼냈어요." : "보고 싶은 영화에 담았어요.");
   }
-  function chooseFilm(date?: string) { setPickerPage(1); setPickerDate(date); setPickerQuery(""); setPicker(true); }
+  function chooseFilm(date?: string) { if (requireLogin()) return; setPickerPage(1); setPickerDate(date); setPickerQuery(""); setPicker(true); }
   async function saveLog(log: FilmLog) {
+    if (requireLogin()) return;
     const movie = selected?.movie.id === log.movieId ? selected.movie : movies.find(movie => movie.id === log.movieId);
     if (!movie) return;
     const success = await saveRecord(movie, log);
@@ -189,6 +215,7 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
 
   return <div className={styles.app}>
     <WorkspaceHeader user={user} profile={profile} incomingRequests={incomingRequests} accountLoading={(!state && !error) || profileLoading} view={view} navigate={navigate} saving={saving} stats={{ ratedMovies: rated.length, reviews: allMyLogs.filter(log => log.review.trim().length > 0).length }} onOpenMovie={movie => openMovie(movie)} />
+    {!user && <p className={styles.guestNotice}>로그인 없이 둘러보세요. 별점과 감상 기록은 로그인 후 남길 수 있어요. <Link href="/">SceneLog 소개 ↗</Link></p>}
     {storageError && <p className={styles.storageWarning} role="alert">브라우저 저장소에 접근할 수 없어 새로고침 시 기록이 사라질 수 있어요.</p>}
     {error && <div className={styles.storageWarning} role="alert">{error} <button onClick={reload} disabled={saving}>최신 기록 불러오기</button></div>}
     {saving && <p className="sr-only" role="status">기록을 저장하는 중입니다…</p>}
@@ -217,15 +244,16 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
 
       {view === "themes" && <section className={styles.pageSection}><div className={styles.pageHeading}><div><p className={styles.eyebrow}>04 / A DIFFERENT POINT OF VIEW</p><h1>좋아하는 데는 <em>이유가 있지.</em></h1><p>영화의 별점과는 별개로, 음악과 장면과 이야기에 점수를.</p></div></div><div className={styles.themeCards}>{themes.map((t, i) => <button key={t.key} className={`${styles.themeCard} ${theme === t.key ? styles.activeTheme : ""}`} onClick={() => setTheme(t.key)}><span>0{i + 1} / {t.english}</span><strong>{t.label}</strong><span className={styles.themeSymbol}>{i === 0 ? "♫" : i === 1 ? "▣" : "Aa"}</span><ArrowUpRight size={24} /></button>)}</div><div className={styles.sectionHeading}><h2>나의 {themes.find(t => t.key === theme)?.label} 랭킹 <span>({themeItems.length})</span></h2><button className={styles.textButton} onClick={() => chooseFilm()}>테마 평가 추가 <Plus size={16} /></button></div><div className={styles.themeRankings}>{themeItems.map((item, i) => <button className={styles.themeRank} key={item.movie.id} onClick={() => openMovie(item.movie)}><span className={styles.rankNumber}>{String(i + 1).padStart(2, "0")}</span><Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={item.movie.poster} alt="" /><span className={styles.rankName}><strong>{item.movie.title}</strong><small>{item.movie.year ?? "개봉일 미정"} / {item.movie.director ?? item.movie.genres.join(" / ")}</small></span><span className={styles.rankOverall}>전체 별점 {item.log.rating?.toFixed(1) ?? "—"}</span><b>{item.score?.toFixed(1) ?? "—"}</b><ArrowUpRight size={21} /></button>)}</div>{themeItems.length === 0 && <Empty title="이 테마의 첫 영화를 골라보세요">영화 기록에서 ‘테마별로 조금 더 자세히’를 펼쳐 평가할 수 있어요.</Empty>}</section>}
 
-      {view === "friends" && <FriendsTab key={state.userId} userId={state.userId} incomingRequests={incomingRequests} onOpenMovie={movie => openMovie(movie)} />}
+      {view === "friends" && (user ? <FriendsTab key={state.userId} userId={state.userId} incomingRequests={incomingRequests} onOpenMovie={movie => openMovie(movie)} /> : <PublicCommunity onMovie={movie => openMovie(movie)} />)}
       {view === "print" && <PrintRoom key={state.userId} movies={movies} logs={myLogs} user={accountName} notify={notify} />}
       </div>
     </main>
-    <footer className={styles.footer}><div><strong>SceneLog<span>®</span></strong><p>COLLECT SCENES.<span className={styles.sentenceGap} /> KEEP YOUR POINT OF VIEW.</p></div><div><span>YOUR PERSONAL FILM ARCHIVE</span><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></div><button className={styles.textButton} onClick={async () => { try { notify("사진을 포함한 기록 백업을 만들고 있어요."); const { journalPhotoBackup } = await import("@/lib/journal-assets"); const journals = { [state.userId]: readAccountJournals(localStorage, state.userId) }; const ids = Object.values(journals).flatMap(books => Object.values(books ?? {}).flatMap(book => book.pages.flatMap(page => page.items.flatMap(item => item.assetId ? [item.assetId] : [])))); const journalAssets = await journalPhotoBackup(ids); const blob = new Blob([JSON.stringify({ ...state, journals, journalAssets }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "scenelog-backup.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("사진까지 포함한 기록 백업을 저장했어요."); } catch { notify("사진 백업을 읽지 못했어요. 이 브라우저의 저장 공간을 확인해 주세요."); } }}>기록 백업 ↗</button></footer>
+    <footer className={styles.footer}><div><strong>SceneLog<span>®</span></strong><p>COLLECT SCENES.<span className={styles.sentenceGap} /> KEEP YOUR POINT OF VIEW.</p></div><div><span>YOUR PERSONAL FILM ARCHIVE</span><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></div><button className={styles.textButton} onClick={async () => { if (requireLogin()) return; try { notify("사진을 포함한 기록 백업을 만들고 있어요."); const { journalPhotoBackup } = await import("@/lib/journal-assets"); const journals = { [state.userId]: readAccountJournals(localStorage, state.userId) }; const ids = Object.values(journals).flatMap(books => Object.values(books ?? {}).flatMap(book => book.pages.flatMap(page => page.items.flatMap(item => item.assetId ? [item.assetId] : [])))); const journalAssets = await journalPhotoBackup(ids); const blob = new Blob([JSON.stringify({ ...state, journals, journalAssets }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "scenelog-backup.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("사진까지 포함한 기록 백업을 저장했어요."); } catch { notify("사진 백업을 읽지 못했어요. 이 브라우저의 저장 공간을 확인해 주세요."); } }}>기록 백업 ↗</button></footer>
+    {loginOpen && <Modal title="로그인하고 기록을 남겨보세요" onClose={() => setLoginOpen(false)}><LoginForm onSuccess={() => setLoginOpen(false)} /></Modal>}
     {toast && <div className={styles.toast} role="status"><Check size={17} />{toast}</div>}
     {picker && <Modal title="어떤 영화를 봤나요?" onClose={() => setPicker(false)}>{libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}<label className={styles.search}><Search size={18} /><input autoFocus aria-label="기록할 영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목 또는 감독"} maxLength={100} value={pickerQuery} onChange={e => { setPickerQuery(e.target.value); setPickerPage(1); }} /></label>{libraryMode === "tmdb" && <CatalogFeedback result={pickerCatalog.result} onRetry={pickerCatalog.retry} onDemo={() => changeLibrary("sample")} />}<div className={styles.pickerList}>{pickerFilms.map(m => <button key={m.id} onClick={() => { setPicker(false); openMovie(m, undefined, true, pickerDate); }}><Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={m.poster} alt="" /><span><strong>{m.title}</strong><small>{m.year ?? "개봉일 미정"} · {m.director}</small></span><Plus size={19} /></button>)}</div>{libraryMode === "tmdb" && <CatalogPagination result={pickerCatalog.result} page={pickerPage} onChange={setPickerPage} />}{pickerFilms.length === 0 && (libraryMode === "sample" || pickerCatalog.result?.status === "success") && <p className={styles.helper}>찾는 영화가 없어요. 다른 제목을 입력해 주세요.</p>}</Modal>}
     {detailLoading && <Modal title="영화 상세를 불러오는 중" onClose={cancelDetail}><p role="status" className={styles.helper}>포스터와 감독 정보를 가져오고 있어요.</p></Modal>}
-    {selected && <RecordDialog key={`${selected.movie.id}-${selected.entry?.id ?? "new"}`} movie={selected.movie} movies={movies} personal saving={saving} saveError={error} entry={selected.entry} initialDate={selected.date} state={state} onSave={saveLog} onClose={() => setSelected(null)} onRecommend={() => navigate("friends")} onRewatch={() => setSelected({ movie: selected.movie, date: today() })} onComment={(body, spoiler) => update(s => ({ ...s, comments: [...s.comments, { id: newId(), userId: s.userId, movieId: selected.movie.id, scope: "public", body, spoiler, score: myLogs.find(l => l.movieId === selected.movie.id)?.rating ?? null, createdAt: new Date().toISOString() }] }))} />}
+    {selected && <RecordDialog readOnly={!user} onLogin={requireLogin} key={`${selected.movie.id}-${selected.entry?.id ?? "new"}`} movie={selected.movie} movies={movies} personal saving={saving} saveError={error} entry={selected.entry} initialDate={selected.date} state={state} onSave={saveLog} onClose={() => setSelected(null)} onRecommend={() => navigate("friends")} onRewatch={() => setSelected({ movie: selected.movie, date: today() })} onComment={(body, spoiler) => update(s => ({ ...s, comments: [...s.comments, { id: newId(), userId: s.userId, movieId: selected.movie.id, scope: "public", body, spoiler, score: myLogs.find(l => l.movieId === selected.movie.id)?.rating ?? null, createdAt: new Date().toISOString() }] }))} />}
     {selectedDay && <Modal title={`${Number(selectedDay.slice(5, 7))}월 ${Number(selectedDay.slice(8))}일의 장면`} onClose={() => setSelectedDay(null)}><DayRecords date={selectedDay} logs={state.logs} movies={movies} user={state.userId} covers={state.calendarCovers?.[state.userId]} onCover={logId => update(s => ({ ...s, calendarCovers: { ...s.calendarCovers, [s.userId]: { ...s.calendarCovers?.[s.userId], [selectedDay]: logId } } }))} onOpen={(movie, log) => { setSelectedDay(null); openMovie(movie, log); }} />{selectedDayLogs.length === 0 && <Empty title="아직 붙이지 않은 포스터">이날 본 영화가 있다면 기록해 보세요.</Empty>}<button className={`${styles.blackButton} ${styles.dayAction}`} disabled={selectedDay > today()} onClick={() => { chooseFilm(selectedDay); setSelectedDay(null); }}><Plus size={17} />{selectedDay > today() ? "관람 후에 기록할 수 있어요" : "이 날짜에 영화 기록"}</button></Modal>}
   </div>;
 }

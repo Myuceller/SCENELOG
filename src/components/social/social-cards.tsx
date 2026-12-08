@@ -1,19 +1,22 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, Star } from "lucide-react";
 import type { SocialRecord } from "@/types/social";
 import { UserAvatar } from "@/components/profile/user-avatar";
 import styles from "./friends-tab.module.css";
 
-export function RecordCard({ record, onProfile, onMovie }: { record: SocialRecord; onProfile?: () => void; onMovie: () => void }) {
+export function RecordCard({ record, onProfile, onMovie, profileHref, movieHref }: { record: SocialRecord; onProfile?: () => void; onMovie: () => void; profileHref?: string; movieHref?: string }) {
   const [showSpoiler, setShowSpoiler] = useState(false);
+  const owner = <><UserAvatar userId={record.userId} name={record.displayName} imageUrl={record.avatarUrl} titleId={record.equippedTitle} /><strong>{record.displayName}</strong><time dateTime={record.createdAt}>{record.createdAt.slice(0, 10).replaceAll("-", ".")}</time></>;
+  const poster = <Image src={record.movie.poster} alt="" width={120} height={180} sizes="72px" />;
   return <article className={styles.record}>
-    {onProfile && <button type="button" className={styles.recordOwner} onClick={onProfile}><UserAvatar userId={record.userId} name={record.displayName} imageUrl={record.avatarUrl} titleId={record.equippedTitle} /><strong>{record.displayName}</strong><time dateTime={record.createdAt}>{record.createdAt.slice(0, 10).replaceAll("-", ".")}</time></button>}
+    {profileHref ? <Link href={profileHref} prefetch={false} className={styles.recordOwner}>{owner}</Link> : onProfile && <button type="button" className={styles.recordOwner} onClick={onProfile}>{owner}</button>}
     <div className={styles.film}>
-      <button type="button" onClick={onMovie} aria-label={`${record.movie.title} 상세 보기`}><Image src={record.movie.poster} alt="" width={120} height={180} sizes="72px" /></button>
-      <div><button type="button" className={styles.title} onClick={onMovie}>{record.movie.title}</button><small>{record.movie.year ?? "개봉일 미정"}</small><span className={styles.rating}><Star size={14} aria-hidden="true" />{record.rating === null ? "미평가" : record.rating.toFixed(1)}</span></div>
+      {movieHref ? <Link href={movieHref} prefetch={false} aria-label={`${record.movie.title} 상세 보기`}>{poster}</Link> : <button type="button" onClick={onMovie} aria-label={`${record.movie.title} 상세 보기`}>{poster}</button>}
+      <div>{movieHref ? <Link href={movieHref} prefetch={false} className={styles.title}>{record.movie.title}</Link> : <button type="button" className={styles.title} onClick={onMovie}>{record.movie.title}</button>}<small>{record.movie.year ?? "개봉일 미정"}</small><span className={styles.rating}><Star size={14} aria-hidden="true" />{record.rating === null ? "미평가" : record.rating.toFixed(1)}</span></div>
     </div>
     {record.review && (record.spoiler && !showSpoiler ? <button type="button" className={styles.spoiler} onClick={() => setShowSpoiler(true)}>스포일러가 포함된 리뷰 보기</button> : <p className={styles.review}>{record.review}</p>)}
   </article>;

@@ -21,11 +21,10 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
   const closeButton = useRef<HTMLButtonElement>(null);
   const closing = useRef(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const [slide, setSlide] = useState(0);
   const count = insights.length;
   const active = insights[index];
 
-  // Fly out of the card that was tapped (first paint only; paging uses the slide animation).
+  // Fly out of the card that was tapped (first paint only; paging only fades the content).
   useLayoutEffect(() => {
     const element = page.current;
     const origin = originOf(index);
@@ -55,7 +54,9 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
     ], { duration: 150, easing: "ease-in", fill: "forwards" }).onfinish = onClose;
   }, [onClose]);
 
-  const step = useCallback((direction: number) => { setSlide(direction); onChange((index + direction + count) % count); }, [index, count, onChange]);
+  const step = useCallback((direction: number) => {
+    onChange((index + direction + count) % count);
+  }, [index, count, onChange]);
 
   useEffect(() => {
     closeButton.current?.focus({ preventScroll: true });
@@ -95,8 +96,8 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
           const dy = touch.clientY - start.y;
           if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
         }}>
-        <div key={active.id} ref={page} className={styles.page} data-slide={slide || undefined}>
-          {active.rank ? <RankCard insight={active} /> : <InsightCard insight={active} onOpenMovie={movie => { close(); onOpenMovie(movie); }} />}
+        <div key={active.id} ref={page} className={styles.page}>
+          <InsightCard insight={active} insights={insights} onOpenMovie={movie => { close(); onOpenMovie(movie); }} />
         </div>
       </div>
       <div className={styles.nav}>
@@ -108,34 +109,94 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
   </>, document.body);
 }
 
-function InsightCard({ insight, onOpenMovie }: { insight: TasteInsight; onOpenMovie: (movie: ArchiveMovie) => void }) {
+type RankMode = "liked" | "watched";
+const rankHeadings = {
+  liked: "별점으로 본 내 장르 순위",
+  watched: "시청 편수로 본 내 장르 순위",
+};
+
+function InsightCard({ insight, insights, onOpenMovie }: {
+  insight: TasteInsight;
+  insights: TasteInsight[];
+  onOpenMovie: (movie: ArchiveMovie) => void;
+}) {
+  const [rankMode, setRankMode] = useState<RankMode>("liked");
+  const ranking = insight.rank;
   const lead = insight.films[0]?.movie;
+  const headerName = ranking?.[rankMode][0]?.name ?? insight.name;
+  const heading = ranking ? rankHeadings[rankMode] : insight.sentence;
+
   return <article className={styles.card} style={{ "--hue": insight.hue } as CSSProperties}>
-    <div className={styles.hero}>
-      {lead && !lead.poster.includes("placeholder") && <Image src={lead.poster} fill sizes="400px" alt="" />}
+    <header className={styles.hero}>
+      {!ranking && lead && !lead.poster.includes("placeholder") && <Image src={lead.poster} fill sizes="400px" alt="" />}
       <div className={styles.kicker}>{insight.label}</div>
-      <div className={styles.number}><b>{insight.big}</b><span>{insight.name}</span></div>
-    </div>
+      <div className={styles.number}><b>{insight.big}</b><span title={headerName}>{headerName}</span></div>
+    </header>
     <div className={styles.body}>
-      <h2>{insight.sentence}</h2>
-      {insight.bars ? <div className={styles.mini}>{insight.bars.map((bar, i) => <div key={bar.label} data-top={i === 0 || undefined}><span>{bar.label}</span><i style={{ "--w": percent(bar.average) } as CSSProperties} /><b>{bar.average.toFixed(1)}</b></div>)}</div>
-        : insight.compare && <div className={styles.compare}><div className={styles.track}><span className={styles.fillBar} style={{ "--w": percent(insight.compare.value) } as CSSProperties} /><span className={styles.mark} style={{ "--x": percent(insight.compare.base) } as CSSProperties} /></div><div className={styles.compareCaption}><span>{insight.compare.baseLabel} <b>{insight.compare.base.toFixed(1)}</b></span><span>{insight.compare.valueLabel} <b>{insight.compare.value.toFixed(1)}</b></span></div></div>}
-      <div className={styles.more}>{insight.films.slice(0, 3).map(({ movie, log }, i) => <button key={movie.id} style={{ "--i": i } as CSSProperties} onClick={() => onOpenMovie(movie)} aria-label={`${movie.title} ${log.rating?.toFixed(1)}점 기록 열기`}><Image src={movie.poster} width={120} height={180} sizes="120px" alt="" /><small><span>{movie.title}</span><b>★{log.rating?.toFixed(1)}</b></small></button>)}</div>
-      <div className={styles.chips}>{insight.stats.map(([label, value]) => <span key={label}>{label}<b>{value}</b></span>)}</div>
+      <div className={styles.summary}>
+        <h2>{heading}</h2>
+        {/* Only text shares this grid cell so each summary has room at the current font size and width. */}
+        {insights.flatMap(card => card.rank ? Object.values(rankHeadings) : [card.sentence])
+          .filter(sentence => sentence !== heading)
+          .map((sentence, index) => <span key={index} aria-hidden="true">{sentence}</span>)}
+      </div>
+      <div className={styles.metrics}>
+        {ranking
+          ? <div className={styles.toggle} role="group" aria-label="순위 기준">
+              <span className={styles.thumb} style={{ transform: `translateX(${rankMode === "liked" ? 0 : 100}%)` }} />
+              <button aria-pressed={rankMode === "liked"} onClick={() => setRankMode("liked")}>좋아한 순</button>
+              <button aria-pressed={rankMode === "watched"} onClick={() => setRankMode("watched")}>많이 본 순</button>
+            </div>
+          : <RatingChart insight={insight} />}
+      </div>
+      {ranking ? <>
+        <ol className={styles.ranking}>
+          {ranking[rankMode].map((row, index) => <li key={row.name}>
+            <span className={styles.rankNo}>{index + 1}</span>
+            <span>{row.name}</span>
+            <span className={styles.rankValue}>
+              <b>{rankMode === "liked" ? `★ ${row.average.toFixed(1)}` : `${row.count}편`}</b>
+              {" "}{rankMode === "liked" ? `${row.count}편` : `★ ${row.average.toFixed(1)}`}
+            </span>
+          </li>)}
+        </ol>
+        <p className={styles.foot}>
+          {rankMode === "liked" ? "평균 별점이 높은 순서예요. 2편 이상 본 장르만 셌어요." : "많이 본 순서예요. 많이 봤다고 다 좋아하는 건 아니에요."}
+          {" "}{ranking.foot}
+        </p>
+      </> : <>
+        <div className={styles.more}>
+          {insight.films.slice(0, 3).map(({ movie, log }) => <button key={movie.id}
+            onClick={() => onOpenMovie(movie)} aria-label={`${movie.title} ${log.rating?.toFixed(1)}점 기록 열기`}>
+            <Image src={movie.poster} width={120} height={180} sizes="120px" alt="" />
+            <small><span>{movie.title}</span><b>★{log.rating?.toFixed(1)}</b></small>
+          </button>)}
+        </div>
+        <dl className={styles.stats}>
+          {insight.stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+      </>}
     </div>
   </article>;
 }
 
-function RankCard({ insight }: { insight: TasteInsight }) {
-  const [mode, setMode] = useState<"liked" | "watched">("liked");
-  const rank = insight.rank!;
-  const rows = rank[mode];
-  return <article className={`${styles.card} ${styles.rank}`}><div className={styles.body}>
-    <div className={styles.kicker}>{insight.label}</div>
-    <div className={styles.toggle} role="group" aria-label="순위 기준"><span className={styles.thumb} style={{ transform: `translateX(${mode === "liked" ? 0 : 100}%)` }} />{([["liked", "좋아한 순"], ["watched", "많이 본 순"]] as const).map(([id, label]) => <button key={id} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}</div>
-    <h2>{mode === "liked" ? "별점으로 본 내 장르 순위" : "시청 편수로 본 내 장르 순위"}</h2>
-    <p className={styles.why}>{mode === "liked" ? "평균 별점이 높은 순서예요. 2편 이상 본 장르만 셌어요." : "많이 본 순서예요. 많이 봤다고 다 좋아하는 건 아니에요."}</p>
-    <ol key={mode}>{rows.map((row, i) => <li key={row.name} style={{ "--i": i } as CSSProperties}><span className={styles.rankNo}>{i + 1}</span><span>{row.name}</span><span className={styles.rankValue}><b>{mode === "liked" ? `★ ${row.average.toFixed(1)}` : `${row.count}편`}</b> {mode === "liked" ? `${row.count}편` : `★ ${row.average.toFixed(1)}`}</span></li>)}</ol>
-    <div className={styles.foot}>{rank.foot}</div>
-  </div></article>;
+function RatingChart({ insight }: { insight: TasteInsight }) {
+  if (insight.bars) return <div className={styles.mini}>
+    {insight.bars.map(bar => <div key={bar.label}>
+      <span>{bar.label}</span><i style={{ "--w": percent(bar.average) } as CSSProperties} /><b>{bar.average.toFixed(1)}</b>
+    </div>)}
+  </div>;
+
+  const comparison = insight.compare;
+  if (!comparison) return null;
+  return <div className={styles.compare}>
+    <div className={styles.track}>
+      <span className={styles.fillBar} style={{ "--w": percent(comparison.value) } as CSSProperties} />
+      <span className={styles.mark} style={{ "--x": percent(comparison.base) } as CSSProperties} />
+    </div>
+    <div className={styles.compareCaption}>
+      <span>{comparison.baseLabel} <b>{comparison.base.toFixed(1)}</b></span>
+      <span>{comparison.valueLabel} <b>{comparison.value.toFixed(1)}</b></span>
+    </div>
+  </div>;
 }

@@ -1,7 +1,12 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { createSeedState, validState, STORAGE_KEY, type SceneState } from "./scene-model";
+import {
+  createSeedState,
+  isValidSampleSceneState,
+  STORAGE_KEY,
+  type SceneState,
+} from "./scene-model";
 export * from "./scene-model";
 
 type Snapshot = { state: SceneState | null; storageError: boolean };
@@ -10,11 +15,16 @@ let snapshot: Snapshot = serverSnapshot;
 const listeners = new Set<() => void>();
 
 function getSnapshot(): Snapshot {
-  if (snapshot.state) return snapshot;
+  if (snapshot.state) {
+    return snapshot;
+  }
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     const parsed: unknown = saved ? JSON.parse(saved) : null;
-    snapshot = { state: validState(parsed) ? parsed : createSeedState(), storageError: false };
+    snapshot = {
+      state: isValidSampleSceneState(parsed) ? parsed : createSeedState(),
+      storageError: false,
+    };
   } catch {
     snapshot = { state: createSeedState(), storageError: true };
   }
@@ -22,30 +32,41 @@ function getSnapshot(): Snapshot {
 }
 
 function onStorage(event: StorageEvent) {
-  if (event.key !== STORAGE_KEY && event.key !== null) return;
+  if (event.key !== STORAGE_KEY && event.key !== null) {
+    return;
+  }
   snapshot = serverSnapshot;
   getSnapshot();
-  listeners.forEach(listener => listener());
+  listeners.forEach((listener) => listener());
 }
 
 function subscribe(listener: () => void) {
-  if (listeners.size === 0) window.addEventListener("storage", onStorage);
+  if (listeners.size === 0) {
+    window.addEventListener("storage", onStorage);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) window.removeEventListener("storage", onStorage);
+    if (listeners.size === 0) {
+      window.removeEventListener("storage", onStorage);
+    }
   };
 }
 
 function update(fn: (current: SceneState) => SceneState) {
   const current = getSnapshot().state;
-  if (!current) return false;
+  if (!current) {
+    return false;
+  }
   const state = fn(current);
   let storageError = false;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
-  catch { storageError = true; }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    storageError = true;
+  }
   snapshot = { state, storageError };
-  listeners.forEach(listener => listener());
+  listeners.forEach((listener) => listener());
   return !storageError;
 }
 

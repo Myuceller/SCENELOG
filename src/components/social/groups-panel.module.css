@@ -26,3 +26,40 @@
 .error { color:#b33120!important; }
 .empty { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:64px 16px; gap:14px; }
 .empty p { margin:0; color:#777781; }
+.sectionTabs,.categoryChoice { display:flex; gap:4px; padding:4px; margin:20px 0 8px; border-radius:12px; background:#f2f2f5; overflow-x:auto; }
+.root .sectionTabs button,.root .categoryChoice button { flex:1; min-width:max-content; min-height:40px; padding:8px 12px; border:0; background:transparent; color:#777781; font-size:13px; }
+.root .sectionTabs button[aria-pressed=true],.root .categoryChoice button[aria-pressed=true] { background:#fff; color:#222228; font-weight:700; box-shadow:0 1px 4px #0000000a; }
+.root .voteHint { margin:12px 2px; font-size:12px; color:#777781; }
+.root .emptyShares { text-align:center; padding:36px 12px; }
+.shareBody { min-width:0; flex:1; }
+.shareActions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.shareActions button { margin:0; }
+.root .voteButton[aria-pressed=true] { background:#fff0eb; border-color:#ee8a70; color:#ad3719; font-weight:700; }
+.groupHeader { display:flex; flex-direction:column; gap:24px; margin-bottom:28px; }
+.root .backButton { align-self:flex-start; display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:8px 0; border:0; background:transparent; color:#71717b; font-size:13px; }
+.groupIdentity { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.root .groupIdentity h2 { margin:0; font-size:24px; line-height:1.3; overflow-wrap:anywhere; }
+.root .groupIdentity p { margin:8px 0 0; font-size:13px; }
+.root .inviteButton { display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none; border-color:#e5e5ea; background:transparent; font-size:13px; font-weight:600; }
+.shareButtons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.root .shareButtons button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:50px; padding:12px; border-color:#e8e8ed; background:#f2f2f5; color:#303037; font-size:14px; font-weight:650; }
+.root .shareButtons button:hover { background:#e9e9ef; }
+.root .shareActions button { margin:0; }
+@media(max-width:420px) { .groupIdentity { align-items:flex-start; }.root .inviteButton { padding:8px 10px; }.root .shareButtons button { font-size:13px; } }
+.groupPhoto { display:grid; place-items:center; width:64px; height:64px; flex:none; overflow:hidden; border-radius:18px; color:#85858f; background:#eeeef2; }
+.groupPhoto img { width:100%; height:100%; object-fit:cover; }
+.root .groupList button { display:flex; align-items:center; gap:16px; width:100%; padding:16px; }
+.groupCardText { flex:1; min-width:0; }
+.groupCardText strong { display:block; overflow-wrap:anywhere; }
+.groupCardArrow { color:#85858f; font-size:20px; }
+.groupIdentity > div { flex:1; min-width:0; }
+.photoPicker { display:flex; align-items:center; gap:14px; padding:16px; margin:16px 0; border:1px solid #e9e9ed; border-radius:16px; background:#fff; }
+.photoPickerBody { min-width:0; }
+.photoPickerBody small { display:block; margin-top:8px; color:#777781; font-size:12px; line-height:1.5; }
+.photoActions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.root .photoActions button { display:inline-flex; align-items:center; gap:6px; min-height:40px; font-size:13px; }
+.groupIdentity > .photoEditor { position:relative; flex:0 0 64px; width:64px; }
+.root .photoEditTrigger { position:relative; display:block; width:64px; height:64px; min-height:64px; padding:0; border:0; background:transparent; }
+.photoCamera { position:absolute; right:-4px; bottom:-4px; display:grid; place-items:center; width:26px; height:26px; border:2px solid #fff; border-radius:50%; background:#29292e; color:#fff; }
+.root .photoReset { display:block; width:100%; min-height:32px; padding:4px 0; border:0; background:transparent; color:#686873; font-size:11px; text-align:center; white-space:nowrap; }
+.root .photoError { position:absolute; z-index:2; top:100%; left:0; width:220px; margin:4px 0 0; padding:8px; border:1px solid #f1d8d3; border-radius:8px; background:#fff; color:#b33120; font-size:12px; }

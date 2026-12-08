@@ -18,7 +18,9 @@
     "db:status": "node --import tsx scripts/postgres-local.ts status",
     "db:test": "node --conditions=react-server --import tsx --test tests/postgres-live.integration.ts",
     "dev:web": "next dev",
-    "db:local:setup": "node --import tsx scripts/postgres-local.ts setup && npm run db:migrate && npm run db:check"
+    "db:local:setup": "node --import tsx scripts/postgres-local.ts setup && npm run db:migrate && npm run db:check",
+    "quality:setup": "npm install --prefix .local/quality-tools --no-save --package-lock=false lighthouse@13.5.0",
+    "quality:pages": "node scripts/quality/pages.mjs"
   },
   "dependencies": {
     "@next/env": "^16.4.5",

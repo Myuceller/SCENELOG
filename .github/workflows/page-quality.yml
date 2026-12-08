@@ -1,0 +1,58 @@
+name: Deployed page quality
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["CI / Vercel"]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenelog-production-page-quality
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      AUDIT_ORIGIN: https://scenelog-nine.vercel.app
+      PUBLIC_PERSON_ID: ${{ vars.QUALITY_PUBLIC_PERSON_ID }}
+      PUBLIC_LIST_ID: ${{ vars.QUALITY_PUBLIC_LIST_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Prepare browser checks
+        id: tools
+        run: |
+          npm run quality:setup
+          chrome_path=$(command -v google-chrome)
+          "$chrome_path" --version
+          echo "CHROME_PATH=$chrome_path" >> "$GITHUB_ENV"
+      - name: Check keyboard and touch flows
+        run: node scripts/quality/ux.mjs --base="$AUDIT_ORIGIN"
+      - name: Measure cold navigations and evaluate budgets
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          fixtures=()
+          if [[ -n "$PUBLIC_PERSON_ID" ]]; then fixtures+=(--person-id="$PUBLIC_PERSON_ID"); fi
+          if [[ -n "$PUBLIC_LIST_ID" ]]; then fixtures+=(--list-id="$PUBLIC_LIST_ID"); fi
+          npm run quality:pages -- --base="$AUDIT_ORIGIN" --out=quality-results --runs=3 --check "${fixtures[@]}"
+      - name: Save page scores and coverage
+        if: ${{ !cancelled() && hashFiles('quality-results/summary.json') != '' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: page-quality-${{ github.run_id }}-${{ github.run_attempt }}
+          path: quality-results/summary.json
+          retention-days: 14

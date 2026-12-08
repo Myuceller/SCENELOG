@@ -1,70 +1,87 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import type { FilmLog, SceneState } from "@/lib/scene-model";
 import { applyRecord, fromPersonalArchive, toPersonalArchive } from "@/lib/personal-archive";
-import { requestArchive, requestRecord, requestWatchlist } from "@/lib/api/archive";
+import { requestArchive, requestArchiveResource, requestRecord, requestWatchlist } from "@/lib/api/archive";
 import { mergeMovieCatalog, type ArchiveMovie } from "@/lib/archive-movies";
 
+import type { DiscoveryOverview } from "@/types/discovery";
+
+type ArchiveSession = { key: string; controller: AbortController; fullRequest?: Promise<SceneState | null> };
 type Snapshot = { state: SceneState; revision: number; key: string };
 export function useCloudArchive(user: User) {
   const [attempt, setAttempt] = useState(0);
   const userId = user.id;
   const key = `${userId}:${attempt}`;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [discovery, setDiscovery] = useState<{ key: string; overview: DiscoveryOverview } | null>(null);
   const currentSnapshotRef = useRef<Snapshot | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const isWriteInFlightRef = useRef(false);
   const pendingRequestControllersRef = useRef(new Set<AbortController>());
-  const sessionControllerRef = useRef<AbortController | null>(null);
+  const sessionRef = useRef<ArchiveSession | null>(null);
+  const needsFullArchive = useRef(false);
+
+  const loadFullArchive = useCallback(async (): Promise<SceneState | null> => {
+    const session = sessionRef.current;
+    if (!session || session.key !== key || session.controller.signal.aborted) return null;
+    const snapshot = currentSnapshotRef.current;
+    if (snapshot?.key === key) return snapshot.state;
+    if (session.fullRequest) return session.fullRequest;
+
+    needsFullArchive.current = true;
+    const { signal } = session.controller;
+    session.fullRequest = requestArchive(userId, signal)
+      .then(result => {
+        if (signal.aborted) return null;
+        const next = { key, revision: result.revision, state: fromPersonalArchive(userId, result.archive) };
+        currentSnapshotRef.current = next;
+        setSnapshot(next);
+        setDiscovery(null);
+        setFailure(null);
+        return next.state;
+      })
+      .catch((error: unknown) => {
+        if (!signal.aborted) setFailure({ key, message: error instanceof Error ? error.message : "개인 기록을 불러오지 못했습니다." });
+        return null;
+      })
+      .finally(() => { session.fullRequest = undefined; });
+    return session.fullRequest;
+  }, [userId, key]);
 
   useEffect(() => {
     const controller = new AbortController();
-    sessionControllerRef.current = controller;
-    requestArchive(userId, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-        const next = {
-          state: fromPersonalArchive(userId, result.archive),
-          revision: result.revision,
-          key,
-        };
-        currentSnapshotRef.current = next;
-        setSnapshot(next);
-        setFailure(null);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setFailure({
-            key,
-            message:
-              error instanceof Error
-                ? error.message
-                : "개인 기록을 불러오지 못했습니다. 서버 연결을 확인한 후 다시 시도해 주세요.",
-          });
-        }
-      });
+    sessionRef.current = { key, controller };
+    const url = new URL(window.location.href);
+    const isDiscoveryEntry = (!url.hash || url.hash === "#discover") && !url.searchParams.has("movie");
+    if (isDiscoveryEntry && !needsFullArchive.current) {
+      requestArchiveResource<DiscoveryOverview>("/api/archive/discovery", userId, controller.signal)
+        .then(overview => {
+          if (controller.signal.aborted || currentSnapshotRef.current?.key === key) return;
+          setDiscovery({ key, overview });
+          setFailure(null);
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) setFailure({ key, message: error instanceof Error ? error.message : "개인 기록 요약을 불러오지 못했습니다." });
+        });
+    } else {
+      void loadFullArchive();
+    }
     const pending = pendingRequestControllersRef.current;
     return () => {
       controller.abort();
-      pending.forEach((request) => request.abort());
+      pending.forEach(request => request.abort());
     };
-  }, [userId, key]);
+  }, [userId, key, loadFullArchive]);
 
   async function applyArchiveChange(
     write: (previous: Snapshot, signal: AbortSignal) => Promise<Snapshot>,
   ): Promise<boolean> {
-    const previous = currentSnapshotRef.current;
-    if (
-      !previous ||
-      previous.key !== key ||
-      isWriteInFlightRef.current ||
-      sessionControllerRef.current?.signal.aborted
-    ) {
+    const session = sessionRef.current;
+    if (!session || session.key !== key || session.controller.signal.aborted || isWriteInFlightRef.current) {
       return false;
     }
     isWriteInFlightRef.current = true;
@@ -73,6 +90,10 @@ export function useCloudArchive(user: User) {
     const controller = new AbortController();
     pendingRequestControllersRef.current.add(controller);
     try {
+      // A summary is read-only. Mutations always start from the complete, revisioned snapshot.
+      await loadFullArchive();
+      const previous = currentSnapshotRef.current;
+      if (controller.signal.aborted || previous?.key !== key) return false;
       const next = await write(previous, controller.signal);
       if (controller.signal.aborted) {
         return false;
@@ -181,6 +202,8 @@ export function useCloudArchive(user: User) {
   }
   return {
     state: snapshot?.key === key ? snapshot.state : null,
+    overview: discovery?.key === key && snapshot?.key !== key ? discovery.overview : undefined,
+    loadFullArchive,
     update,
     saveRecord,
     saveWatchlist,

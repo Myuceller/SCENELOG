@@ -33,7 +33,6 @@ export default async function FilmsPage({ searchParams }: Props) {
               height={330}
               sizes="(max-width: 760px) 44vw, (max-width: 1000px) 22vw, 220px"
               loading={index === firstRowPoster ? "eager" : "lazy"}
-              fetchPriority={index === firstRowPoster ? "high" : undefined}
             />}
             <h2>{movie.title}</h2>
           </Link>

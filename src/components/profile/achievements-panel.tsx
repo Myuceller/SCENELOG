@@ -24,10 +24,12 @@ export function AchievementsPanel({
   userId,
   name,
   profile,
+  active = true,
 }: {
   userId: string;
   name: string;
   profile?: OwnProfile;
+  active?: boolean;
 }) {
   const [data, setData] = useState<AchievementCollection | null>(
     () => readAchievementCache(userId)?.data ?? null,
@@ -131,6 +133,7 @@ export function AchievementsPanel({
       )}
     </p>
   );
+  if (!active) return null;
   if (!data) {
     return (
       <section className={styles.panel} aria-label="나의 도전과제">

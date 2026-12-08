@@ -124,6 +124,7 @@ function subscribeView(listener: () => void) {
 }
 function readView(): View {
   const hash = window.location.hash.slice(1);
+  if (hash === "friends/groups" || hash.startsWith("friends/groups/")) return "friends";
   return [...views.map((v) => v.id), "print"].includes(hash) ? (hash as View) : "discover";
 }
 

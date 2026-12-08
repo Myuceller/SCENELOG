@@ -55,7 +55,10 @@ export function AuthControls({ user, disabled = false, loading = false, stats, o
         <button id="profile-overview-tab" role="tab" tabIndex={profileTab === "profile" ? 0 : -1} aria-selected={profileTab === "profile"} aria-controls="profile-overview-panel" onClick={() => setProfileTab("profile")}>내 프로필</button>
         <button id="profile-achievements-tab" role="tab" tabIndex={profileTab === "achievements" ? 0 : -1} aria-selected={profileTab === "achievements"} aria-controls="profile-achievements-panel" onClick={() => setProfileTab("achievements")}>도전과제</button>
       </div>
-      {profileTab === "achievements" ? <div id="profile-achievements-panel" role="tabpanel" aria-labelledby="profile-achievements-tab"><AchievementsPanel key={user.id} userId={user.id} name={name} profile={profile} /></div> : <div id="profile-overview-panel" role="tabpanel" aria-labelledby="profile-overview-tab">
+      <div id="profile-achievements-panel" role="tabpanel" aria-labelledby="profile-achievements-tab" hidden={profileTab !== "achievements"}>
+        <AchievementsPanel key={user.id} userId={user.id} name={name} profile={profile} active={profileTab === "achievements"} />
+      </div>
+      {profileTab === "profile" && <div id="profile-overview-panel" role="tabpanel" aria-labelledby="profile-overview-tab">
       <div className={styles.profileSummary}>
         <UserAvatar userId={user.id} name={name} size="large" imageUrl={profile?.avatarUrl} titleId={profile?.equippedTitle} key={profile?.equippedTitle} animate />
         <strong className={styles.profileName}>{name}</strong>

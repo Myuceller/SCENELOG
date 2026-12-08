@@ -4,9 +4,9 @@ import { ArrowRight, Check, ListVideo, MoreHorizontal } from "lucide-react";
 import type { ArchiveMovie } from "@/lib/archive-movies";
 import { groupMovieCategoryLabels, type GroupMovieCategory } from "@/types/group-movie";
 import type { GroupAction, GroupShare } from "@/types/group";
+import type { GroupSection } from "@/lib/group-navigation";
 import styles from "./groups-panel.module.css";
 
-export type GroupSection = GroupMovieCategory | "lists";
 export type { GroupShare } from "@/types/group";
 
 const sections: { id: GroupSection; label: string }[] = [

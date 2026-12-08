@@ -57,4 +57,4 @@
 .pagination button[aria-current=page] { background:var(--ink); color:#fff; }
 .pagination button:disabled { opacity:.35; cursor:default; }
 .pagination button:focus-visible, .resultCount:focus-visible { outline:2px solid #e84b29; outline-offset:4px; }
-@media(max-width:520px) { .pagination { gap:4px; }.pagination button { min-width:34px; padding:0 7px; } }
+@media(max-width:520px) { .pagination { gap:4px; }.pagination button { padding:0 7px; } }

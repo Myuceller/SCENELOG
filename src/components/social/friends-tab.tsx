@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { formatGroupLocation, navigateToHash, parseGroupLocation, readLocationHash, subscribeToLocation } from "@/lib/group-navigation";
 import { Search, Settings } from "lucide-react";
 import type { ArchiveMovie } from "@/lib/archive-movies";
 import { useSocialResource } from "@/hooks/use-social-resource";
-import { publishSocialUpdate } from "@/lib/api/social";
 import type { SocialList, SocialTab } from "@/types/social";
 import { UserAvatar } from "@/components/profile/user-avatar";
 import { FriendshipActions } from "./friendship-actions";
@@ -27,7 +27,9 @@ const emptyMessages: Record<SocialTab, string> = {
 
 export function FriendsTab({ userId, onOpenMovie, incomingRequests }: { userId: string; incomingRequests: number; onOpenMovie: (movie: ArchiveMovie) => void }) {
   const [tab, setTab] = useState<SocialTab>("friends");
-  const [showGroups, setShowGroups] = useState(false);
+  const locationHash = useSyncExternalStore(subscribeToLocation, readLocationHash, () => "");
+  const groupLocation = parseGroupLocation(locationHash);
+  const showGroups = groupLocation !== null;
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -37,7 +39,7 @@ export function FriendsTab({ userId, onOpenMovie, incomingRequests }: { userId: 
   const listTop = useRef<HTMLDivElement>(null);
   const list = useSocialResource<SocialList>(userId, showGroups ? null : new URLSearchParams({ tab, q: query, page: String(page) }).toString(), JSON.stringify([revision, incomingRequests]));
 
-  function switchTab(next: SocialTab) { setShowGroups(false); setTab(next); setPage(1); setQuery(""); setDraft(""); }
+  function switchTab(next: SocialTab) { if (showGroups) navigateToHash("#friends"); setTab(next); setPage(1); setQuery(""); setDraft(""); }
   function search(event: FormEvent) {
     event.preventDefault();
     if (!draft.trim()) { input.current?.focus(); return; }
@@ -46,11 +48,10 @@ export function FriendsTab({ userId, onOpenMovie, incomingRequests }: { userId: 
 
   return <section className={styles.page} aria-labelledby="friends-heading">
     <div className={styles.heading}><div><span className={styles.eyebrow}>05 / FRIENDS & FILMS</span><h1 id="friends-heading">친구들의 <em>장면.</em></h1></div><Link href="/settings" className={styles.settings}><Settings size={17} aria-hidden="true" />프로필 설정</Link></div>
-    <div className={styles.navigation}><div className={styles.tabs} role="group" aria-label="친구와 그룹 메뉴">{tabs.map(item => <button type="button" key={item.id} aria-label={item.id === "incoming" && incomingRequests > 0 ? `받은 요청 ${incomingRequests}개` : item.label} aria-pressed={!showGroups && tab === item.id} onClick={() => switchTab(item.id)}>{item.label}{item.id === "incoming" && <RequestBadge count={incomingRequests} />}</button>)}<button type="button" aria-pressed={showGroups} onClick={()=>setShowGroups(true)}>내 그룹</button></div></div>
-    {showGroups?<GroupsPanel userId={userId} onMovie={onOpenMovie}/>:<>
+    <div className={styles.navigation}><div className={styles.tabs} role="group" aria-label="친구와 그룹 메뉴">{tabs.map(item => <button type="button" key={item.id} aria-label={item.id === "incoming" && incomingRequests > 0 ? `받은 요청 ${incomingRequests}개` : item.label} aria-pressed={!showGroups && tab === item.id} onClick={() => switchTab(item.id)}>{item.label}{item.id === "incoming" && <RequestBadge count={incomingRequests} />}</button>)}<button type="button" aria-pressed={showGroups} onClick={() => navigateToHash(formatGroupLocation({ groupId: null, section: "recommendation" }))}>내 그룹</button></div></div>
+    {groupLocation?<GroupsPanel key={groupLocation.groupId ?? "group-list"} userId={userId} onMovie={onOpenMovie} groupLocation={groupLocation}/>:<>
     <div className={styles.toolbar}>
       <form className={styles.search} role="search" onSubmit={search}><Search size={18} aria-hidden="true" /><input ref={input} aria-label="공개 닉네임 검색" placeholder="닉네임으로 친구 찾기" maxLength={60} value={draft} onChange={event => setDraft(event.target.value)} /><button type="submit">검색</button></form>
-      <button type="button" className={styles.refresh} onClick={() => publishSocialUpdate(userId)}>새로고침</button>
     </div>
     <div ref={listTop} className={styles.results} tabIndex={-1}>
       {tab === "discover" && <h2 className={styles.searchHeading}>‘{query}’ 검색 결과</h2>}

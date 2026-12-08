@@ -50,6 +50,11 @@ function ProfileForm({ userId, profile }: { userId: string; profile: OwnProfile 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const pending = useRef<AbortController | null>(null);
+  const visibilityDescriptions: Record<CollectionVisibility, string> = {
+    private: "내 별점과 리뷰를 나만 볼 수 있어요.",
+    friends: "수락한 친구가 내 별점과 리뷰를 볼 수 있어요.",
+    public: "다른 회원이 내 별점과 리뷰를 볼 수 있어요.",
+  };
   useEffect(() => () => pending.current?.abort(), []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -105,14 +110,15 @@ function ProfileForm({ userId, profile }: { userId: string; profile: OwnProfile 
       </label>
       <fieldset className={styles.sharing} disabled={busy}>
         <legend>컬렉션 공개 범위</legend>
+        <p className={styles.visibilityIntro}>별점과 리뷰의 공개 범위예요. 영화 리스트 설정과는 별개예요.</p>
         <div className={styles.visibilityOptions}>
           {(
             [
-              ["private", "나만 보기", "다른 사람에게 보이지 않아요."],
-              ["friends", "친구만", "수락한 친구끼리 별점과 리뷰를 볼 수 있어요."],
-              ["public", "모두", "친구가 아닌 회원도 볼 수 있어요."],
+              ["private", "나만 보기"],
+              ["friends", "친구만 보기"],
+              ["public", "전체 공개"],
             ] as const
-          ).map(([value, label, description]) => (
+          ).map(([value, label]) => (
             <label key={value} className={styles.visibilityOption}>
               <input
                 type="radio"
@@ -124,13 +130,11 @@ function ProfileForm({ userId, profile }: { userId: string; profile: OwnProfile 
                   setNotice("");
                 }}
               />
-              <span>
-                <strong>{label}</strong>
-                <small>{description}</small>
-              </span>
+              <span>{label}</span>
             </label>
           ))}
         </div>
+        <p className={styles.visibilityDescription}>{visibilityDescriptions[shared]}</p>
       </fieldset>
       {error && (
         <p role="alert" className={styles.error}>

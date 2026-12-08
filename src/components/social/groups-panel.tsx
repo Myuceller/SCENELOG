@@ -9,6 +9,7 @@ import {
 import { requestSocial } from "@/lib/api/social";
 import { requestLists } from "@/lib/api/film-lists";
 import { GroupVoteQueue } from "@/lib/group-vote-queue";
+import { formatGroupLocation, navigateToHash, type GroupLocation, type GroupSection } from "@/lib/group-navigation";
 import type { ArchiveMovie } from "@/lib/archive-movies";
 import type { FilmList } from "@/types/film-list";
 import type { SocialList, SocialProfile } from "@/types/social";
@@ -21,19 +22,21 @@ import { GroupDetailHeader } from "./group-detail-header";
 import { GroupPhoto } from "./group-photo";
 import { GroupPhotoPicker } from "./group-photo-picker";
 import { UserAvatar } from "@/components/profile/user-avatar";
-import { GroupShares, type GroupSection } from "./group-shares";
+import { GroupShares } from "./group-shares";
 import { ArrowLeft, Check, X } from "lucide-react";
 import styles from "./groups-panel.module.css";
 export function GroupsPanel({
   userId,
   onMovie,
+  groupLocation,
 }: {
   userId: string;
   onMovie: (movie: ArchiveMovie) => void;
+  groupLocation: GroupLocation;
 }) {
   const [groupOverview, setGroupOverview] = useState<GroupOverview | null>(null);
   const [groupOverviewError, setGroupOverviewError] = useState("");
-  const [groupId, setGroupId] = useState<string | null>(null);
+  const { groupId, section } = groupLocation;
   const [groupDetail, setGroupDetail] = useState<GroupDetail | null>(null);
   const [groupDetailError, setGroupDetailError] = useState<{
     groupId: string;
@@ -65,7 +68,6 @@ export function GroupsPanel({
   const [isLoadingSharedList, setLoadingSharedList] = useState(false);
   const sharedListRequestRef = useRef<AbortController | null>(null);
   const [note, setNote] = useState("");
-  const [section, setSection] = useState<GroupSection>("recommendation");
   const [movieCategory, setMovieCategory] = useState<GroupMovieCategory>("recommendation");
   const isGroupBusy = isSubmittingGroupAction || isLoadingSharedList;
   const currentGroupDetailError =
@@ -244,7 +246,12 @@ export function GroupsPanel({
     setGroupDetail(null);
     setGroupDetailError(null);
     setShareType(null);
-    setGroupId(nextGroupId);
+    navigateToHash(formatGroupLocation({ groupId: nextGroupId, section: "recommendation" }));
+  }
+
+  function selectSection(nextSection: GroupSection) {
+    if (!groupId) return;
+    navigateToHash(formatGroupLocation({ groupId, section: nextSection }));
   }
 
   function openShareComposer(targetSection: GroupSection, shouldScroll = false) {
@@ -312,7 +319,7 @@ export function GroupsPanel({
     }
     const saved = await submitGroupAction({ action: "movie", groupId, movie, note, category });
     if (saved) {
-      setSection(category);
+      selectSection(category);
       setShareType(null);
     }
   }
@@ -490,8 +497,8 @@ export function GroupsPanel({
                     선택한 리스트는 그룹 멤버 모두가 볼 수 있어요.
                   </p>
                   <details className={styles.shareNote}>
-                    <summary>＋ 추천 이유 <span>선택</span></summary>
-                    <label><span className="sr-only">추천 이유</span><input value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} placeholder="친구들에게 전하고 싶은 말" /></label>
+                    <summary>＋ 한마디 남기기</summary>
+                    <label><span className="sr-only">친구들에게 남길 한마디</span><input value={note} maxLength={200} onChange={(event) => setNote(event.target.value)} placeholder="친구들에게 전하고 싶은 말" /></label>
                   </details>
                   <div className={styles.results}>
                     {lists?.map((filmList) => (
@@ -507,7 +514,7 @@ export function GroupsPanel({
                               note,
                             })
                           ) {
-                            setSection("lists");
+                            selectSection("lists");
                             setShareType(null);
                           }
                         }}
@@ -530,7 +537,7 @@ export function GroupsPanel({
             userId={userId}
             shares={groupDetail.shares}
             section={section}
-            onSectionChange={setSection}
+            onSectionChange={selectSection}
             onAddToSection={(targetSection) => openShareComposer(targetSection, true)}
             onMovie={onMovie}
             onList={(id) => void openSharedFilmList(id)}

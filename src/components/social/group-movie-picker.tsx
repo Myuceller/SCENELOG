@@ -43,9 +43,9 @@ export function GroupMoviePicker({ category, onCategoryChange, isSaving, note, o
       </button>)}
     </div>
     <details className={styles.shareNote}>
-      <summary>＋ 추천 이유 <span>선택</span></summary>
+      <summary>＋ 한마디 남기기</summary>
       <label>
-        <span className="sr-only">추천 이유</span>
+        <span className="sr-only">친구들에게 남길 한마디</span>
         <input value={note} maxLength={200} onChange={event => onNoteChange(event.target.value)}
           placeholder="친구들에게 전하고 싶은 말" />
       </label>

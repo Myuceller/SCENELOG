@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { requestSocial, SOCIAL_UPDATED } from "@/lib/api/social";
 import type { SocialSummary } from "@/types/social";
 
-export function useFriendRequests(userId: string) {
+export function useFriendRequests(userId?: string) {
   const [result, setResult] = useState<{ userId: string; count: number } | null>(null);
   useEffect(() => {
+    if (!userId) return;
+    const accountId = userId;
     let active = true;
     let pending: AbortController | undefined;
     function refresh() {
@@ -14,8 +16,8 @@ export function useFriendRequests(userId: string) {
       pending?.abort();
       const controller = new AbortController();
       pending = controller;
-      void requestSocial<SocialSummary>(userId, "tab=summary", undefined, controller.signal).then(summary => {
-        if (active && !controller.signal.aborted) setResult({ userId, count: summary.incomingRequests });
+      void requestSocial<SocialSummary>(accountId, "tab=summary", undefined, controller.signal).then(summary => {
+        if (active && !controller.signal.aborted) setResult({ userId: accountId, count: summary.incomingRequests });
       }).catch(() => { /* Keep the last confirmed count on transient network errors. */ });
     }
     function updated(event: Event) {
@@ -33,5 +35,5 @@ export function useFriendRequests(userId: string) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [userId]);
-  return result?.userId === userId ? result.count : 0;
+  return result && result.userId === userId ? result.count : 0;
 }

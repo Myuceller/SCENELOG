@@ -37,7 +37,7 @@
 .recordOwner strong { font-size:13px; overflow-wrap:anywhere; }
 .recordOwner time { margin-left:auto; color:#888892; font-size:11px; flex-shrink:0; }
 .film { display:flex; align-items:center; gap:16px; }
-.film > button { padding:0; border:0; background:none; flex-shrink:0; cursor:pointer; }
+.film > button,.film > a { padding:0; border:0; background:none; flex-shrink:0; cursor:pointer; }
 .film img { display:block; width:72px; height:108px; object-fit:cover; border-radius:6px; }
 .title { border:0; background:none; padding:0; font:inherit; font-size:17px; font-weight:650; text-align:left; color:var(--ink); cursor:pointer; }
 .film small { display:block; margin:8px 0 12px; color:#888892; font-size:12px; }

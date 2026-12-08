@@ -1,6 +1,9 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
+import { LoginForm } from "@/components/auth/login-screen";
+import { PublicCommunity } from "@/components/public/public-community";
 import dynamic from "next/dynamic";
 import { movies as sampleCatalog } from "@/data/movies";
 
@@ -135,7 +138,7 @@ function WorkspaceHeader({
   incomingRequests,
   accountLoading = false,
 }: {
-  user: User;
+  user: User | null;
   view: View;
   navigate: (view: View) => void;
   saving?: boolean;
@@ -196,30 +199,31 @@ function WorkspaceHeader({
               <Printer size={17} />
               <span>프린트룸</span>
             </button>
-            {onOpenMovie ? (
+            {user && onOpenMovie ? (
               <GlobalSearch userId={user.id} onMovie={onOpenMovie} onUser={setProfileId} />
             ) : (
-              <button
-                type="button"
-                className={styles.printNav}
-                aria-label="통합 검색 준비 중"
-                disabled
-              >
+              <Link className={styles.printNav} href="/films" aria-label="영화 검색">
                 <Search size={19} />
-              </button>
+              </Link>
             )}
-            <AuthControls
-              user={user}
-              profile={profile}
-              loading={accountLoading}
-              disabled={saving}
-              stats={stats}
-              onOpenCollection={() => navigate("collection")}
-            />
+            {user ? (
+              <AuthControls
+                user={user}
+                profile={profile}
+                loading={accountLoading}
+                disabled={saving}
+                stats={stats}
+                onOpenCollection={() => navigate("collection")}
+              />
+            ) : (
+              <Link className={styles.blackButton} href="/login">
+                로그인
+              </Link>
+            )}
           </div>
         </div>
       </header>
-      {profileId && onOpenMovie && (
+      {user && profileId && onOpenMovie && (
         <UserProfileDialog
           key={profileId}
           userId={user.id}
@@ -235,7 +239,28 @@ function WorkspaceHeader({
 export function CloudWorkspace({ user, store }: { user: User; store: WorkspaceStore }) {
   return <SceneLogWorkspace store={store} user={user} />;
 }
-function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User }) {
+const guestState: SceneState = {
+  version: 1,
+  userId: "",
+  logs: [],
+  catalog: [],
+  watchlist: [],
+  friends: [],
+  recommendations: [],
+  groups: [],
+  comments: [],
+};
+const guestStore: WorkspaceStore = {
+  state: guestState,
+  update: async () => false,
+  saveRecord: async () => false,
+  saveWatchlist: async () => false,
+};
+export function GuestWorkspace() {
+  return <SceneLogWorkspace store={guestStore} user={null} />;
+}
+
+function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User | null }) {
   const {
     state,
     update,
@@ -246,8 +271,8 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     error,
     reload,
   } = store;
-  const { profile, loading: profileLoading } = useOwnProfile(user.id);
-  const incomingRequests = useFriendRequests(user.id);
+  const { profile, loading: profileLoading } = useOwnProfile(user?.id);
+  const incomingRequests = useFriendRequests(user?.id);
   const accountName = profile?.displayName || user?.user_metadata?.full_name || "나의 계정";
   const view = useSyncExternalStore(subscribeView, readView, () => "discover" as View);
   // Moving to a menu further right slides the page in from the right, and the other way round. Derived while rendering, so no ref is read.
@@ -262,6 +287,19 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
       transitionDirection:
         order.indexOf(view) > order.indexOf(viewTransition.view) ? "forward" : "back",
     });
+  }
+  const [isLoginOpen, setLoginOpen] = useState(false);
+  function promptLoginIfNeeded() {
+    if (user) {
+      return false;
+    }
+    if (recordDialogSelection && /^\d+$/.test(recordDialogSelection.movie.id)) {
+      const url = new URL(location.href);
+      url.searchParams.set("movie", recordDialogSelection.movie.id);
+      history.replaceState(null, "", url);
+    }
+    setLoginOpen(true);
+    return true;
   }
   const [searchInput, setSearchInput] = useState("");
   const [filter, setFilter] = useState("all");
@@ -286,6 +324,25 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
   const [debouncedPickerSearchQuery, setDebouncedPickerSearchQuery] = useState("");
   const [isMovieDetailLoading, setMovieDetailLoading] = useState(false);
   const movieDetailRequestRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const movieId = new URLSearchParams(location.search).get("movie");
+    if (!movieId || !/^[1-9]\d*$/.test(movieId)) {
+      return;
+    }
+    const controller = new AbortController();
+    fetchMovieDetail(movieId, controller.signal)
+      .then((movie) => {
+        if (!controller.signal.aborted) {
+          setRecordDialogSelection({ movie: normalizeMovie(movie) });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setToast("영화 상세를 불러오지 못했어요. 다시 검색해 주세요.");
+        }
+      });
+    return () => controller.abort();
+  }, []);
   const catalog = useMovies(
     debouncedSearchQuery,
     page,
@@ -435,6 +492,9 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     setMovieDetailLoading(false);
   }
   async function toggleWatchlist(movieId: string, onlyAdd = false) {
+    if (promptLoginIfNeeded()) {
+      return;
+    }
     const exists = watchlist.some((w) => w.movieId === movieId);
     if (onlyAdd && exists) {
       return;
@@ -453,12 +513,18 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     notify(exists ? "보고 싶은 영화에서 꺼냈어요." : "보고 싶은 영화에 담았어요.");
   }
   function openMoviePicker(date?: string) {
+    if (promptLoginIfNeeded()) {
+      return;
+    }
     setPickerPage(1);
     setPickerDate(date);
     setPickerSearchInput("");
     setMoviePickerOpen(true);
   }
   async function saveViewingLog(log: FilmLog) {
+    if (promptLoginIfNeeded()) {
+      return;
+    }
     const movie =
       recordDialogSelection?.movie.id === log.movieId
         ? recordDialogSelection.movie
@@ -479,6 +545,9 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
   }
   const handleBackupDownload = async () => {
+    if (promptLoginIfNeeded()) {
+      return;
+    }
     try {
       notify("사진을 포함한 기록 백업을 만들고 있어요.");
       const { journalPhotoBackup } = await import("@/lib/journal-assets");
@@ -528,6 +597,12 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
         }}
         onOpenMovie={(movie) => openMovie(movie)}
       />
+      {!user && (
+        <p className={styles.guestNotice}>
+          로그인 없이 둘러보세요. 별점과 감상 기록은 로그인 후 남길 수 있어요.{" "}
+          <Link href="/">SceneLog 소개 ↗</Link>
+        </p>
+      )}
       {storageError && (
         <p className={styles.storageWarning} role="alert">
           브라우저 저장소에 접근할 수 없어 새로고침 시 기록이 사라질 수 있어요.
@@ -950,14 +1025,17 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
             </section>
           )}
 
-          {view === "friends" && (
-            <FriendsTab
-              key={state.userId}
-              userId={state.userId}
-              incomingRequests={incomingRequests}
-              onOpenMovie={(movie) => openMovie(movie)}
-            />
-          )}
+          {view === "friends" &&
+            (user ? (
+              <FriendsTab
+                key={state.userId}
+                userId={state.userId}
+                incomingRequests={incomingRequests}
+                onOpenMovie={(movie) => openMovie(movie)}
+              />
+            ) : (
+              <PublicCommunity onMovie={(movie) => openMovie(movie)} />
+            ))}
           {view === "print" && (
             <PrintRoom
               key={state.userId}
@@ -987,6 +1065,11 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
           기록 백업 ↗
         </button>
       </footer>
+      {isLoginOpen && (
+        <Modal title="로그인하고 기록을 남겨보세요" onClose={() => setLoginOpen(false)}>
+          <LoginForm onSuccess={() => setLoginOpen(false)} />
+        </Modal>
+      )}
       {toast && (
         <div className={styles.toast} role="status">
           <Check size={17} />
@@ -1063,6 +1146,8 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
       )}
       {recordDialogSelection && (
         <RecordDialog
+          readOnly={!user}
+          onLogin={promptLoginIfNeeded}
           key={`${recordDialogSelection.movie.id}-${recordDialogSelection.entry?.id ?? "new"}`}
           movie={recordDialogSelection.movie}
           movies={movies}

@@ -2,26 +2,23 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
+import type { User } from "@supabase/supabase-js";
 import { ArrowLeft, KeyRound } from "lucide-react";
-import { LoadingIndicator } from "@/components/ui/loading-indicator";
-import { LoginScreen } from "@/components/auth/login-screen";
-import { useSupabaseUser } from "@/hooks/use-supabase-user";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { authMessage } from "@/lib/supabase/auth-errors";
 import { SocialSettings } from "./social-settings";
 import { useOwnProfile } from "@/hooks/use-own-profile";
 import styles from "./account-settings.module.css";
 
-export function AccountSettings() {
-  const { user, loading, error: sessionError } = useSupabaseUser();
-  const own = useOwnProfile(user?.id);
+export function AccountSettings({ user }: { user: User }) {
+  const own = useOwnProfile(user.id);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
 
   async function resetPassword() {
-    if (!user?.email || pending.current) return;
+    if (!user.email || pending.current) return;
     pending.current = true;
     setBusy(true); setError("");
     try {
@@ -34,8 +31,6 @@ export function AccountSettings() {
     finally { pending.current = false; setBusy(false); }
   }
 
-  if (loading) return <main id="main" className={styles.page}><LoadingIndicator /></main>;
-  if (!user) return <LoginScreen error={sessionError} />;
   const emailLogin = user.identities?.some(identity => identity.provider === "email");
 
   return <main id="main" className={styles.page}>

@@ -15,12 +15,19 @@ class EventTargetStub {
   emit(type: string, event: Record<string, unknown> = {}) { this.listeners.get(type)?.forEach(handler => handler(event)); }
 }
 
-function renderer({ coarse = false, failShader = false } = {}) {
+function renderer({ coarse = false, reducedMotion = false, failShader = false, stageWidth = 1280, stageHeight = 640, devicePixelRatio = 2 } = {}) {
   let now = 0, sequence = 0, draws = 0, released = 0, deletedBuffers = 0, deletedPrograms = 0, deletedShaders = 0;
   const frames = new Map<number, (time: number) => void>();
+  const shaderValues = new Map<string, number>();
+  const handPoseUploads: number[][] = [];
   const gl = new Proxy({
     getShaderParameter: () => !failShader,
     getProgramParameter: () => true,
+    getUniformLocation: (_program: object, name: string) => name,
+    uniform1f: (name: string, value: number) => shaderValues.set(name, value),
+    uniform3fv(name: string, values: Float32Array) {
+      if (name === "uH[0]") handPoseUploads.push(Array.from(values));
+    },
     createShader: () => ({}), createProgram: () => ({}), createBuffer: () => ({}),
     getExtension: () => ({ loseContext: () => { released++; } }),
     drawArrays: () => { draws++; },
@@ -31,21 +38,26 @@ function renderer({ coarse = false, failShader = false } = {}) {
   class ElementStub extends EventTargetStub {
     children: ElementStub[] = [];
     width = 0; height = 0; hidden = false; className = "";
-    clientWidth = 1440;
-    style = { setProperty() {}, cursor: "" };
+    clientWidth = stageWidth;
+    style = { setProperty() {}, cursor: "", opacity: "", transform: "" };
     classList = { add() {}, remove() {}, toggle() {} };
+    capturedPointer: number | null = null;
+    setPointerCapture(pointerId: number) { this.capturedPointer = pointerId; }
+    hasPointerCapture(pointerId: number) { return this.capturedPointer === pointerId; }
+    releasePointerCapture() { this.capturedPointer = null; }
+    closest() { return null; }
     appendChild(child: ElementStub) { this.children.push(child); return child; }
     get lastChild() { return this.children.at(-1); }
     set innerHTML(_value: string) { this.children = [new ElementStub()]; }
     set textContent(_value: string) { this.children = []; }
     setAttribute() {}
     getContext() { return gl; }
-    getBoundingClientRect() { return { left: 0, top: 0, width: 1440, height: 640 }; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: stageWidth, height: stageHeight }; }
     contains(target: ElementStub): boolean { return target === this || this.children.some(child => child.contains(target)); }
   }
   const stage = new ElementStub();
   const document = Object.assign(new EventTargetStub(), {
-    hidden: false, head: new ElementStub(), createElement: () => new ElementStub(), getElementById: () => null,
+    hidden: false, head: new ElementStub(), createElement: () => new ElementStub(), getElementById: () => null, querySelector: () => null,
   });
   const observers: { callback: (entries: { isIntersecting: boolean }[]) => void; disconnected: boolean }[] = [];
   class IntersectionObserverStub {
@@ -55,8 +67,11 @@ function renderer({ coarse = false, failShader = false } = {}) {
     disconnect() { this.disconnected = true; }
   }
   const window = Object.assign(new EventTargetStub(), {
-    devicePixelRatio: 2, innerWidth: 1440, innerHeight: 900,
-    matchMedia: (query: string) => ({ matches: query === "(pointer: coarse)" && coarse }),
+    devicePixelRatio, innerWidth: 1440, innerHeight: 900,
+    matchMedia(query: string) {
+      if (query === "(prefers-reduced-motion: reduce)") return { matches: reducedMotion };
+      return { matches: query === (coarse ? "(pointer: coarse)" : "(pointer: fine)") };
+    },
     IntersectionObserver: IntersectionObserverStub,
   });
   const testModule = { exports: {} as unknown };
@@ -68,44 +83,243 @@ function renderer({ coarse = false, failShader = false } = {}) {
     console: { error() {} },
   });
   const mount = testModule.exports as (stage: ElementStub, options: object) => {
-    open(): void; close(): void; destroy(): void; isOpen(): boolean;
+    setCards(cards: { label: string; title: string; lines: string[] }[]): void;
+    open(): void; close(): void; destroy(): void; isOpen(): boolean; pushGlasses(mode: "side" | "middle"): void;
   } | null;
   const toggles: boolean[] = [];
   const handle = mount(stage, { cards: [], onToggle: (open: boolean) => toggles.push(open) });
   const canvas = stage.children[0];
   return {
-    handle, canvas, document, window, observers, toggles,
+    handle, stage, canvas, cardRow: stage.children[1], document, window, observers, toggles, shaderValues, handPoseUploads,
+    moveOverFigure() { stage.emit("pointermove", { pointerType: "mouse", clientX: 660, clientY: 240 }); },
     visible(value: boolean) { observers[0].callback([{ isIntersecting: value }]); },
     tick(time: number) { now = time; const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(time)); },
     stats: () => ({ draws, pending: frames.size, released, deletedBuffers, deletedPrograms, deletedShaders }),
   };
 }
 
-test("Retina desktops and phones start inside their GPU pixel budgets", () => {
-  for (const coarse of [false, true]) {
-    const r = renderer({ coarse });
-    assert.ok(r.handle);
-    assert.ok(r.canvas.width * r.canvas.height <= (coarse ? 200000 : 360000));
-    assert.equal(r.stats().draws, 0, "do not draw before the intersection observer confirms visibility");
-    r.handle.destroy();
+const resolutionCases = [
+  { name: "large desktop", options: {}, expected: [1060, 530] },
+  { name: "small Retina desktop canvas", options: { stageWidth: 400, stageHeight: 320 }, expected: [500, 400] },
+  { name: "standard density desktop canvas", options: { stageWidth: 400, stageHeight: 320, devicePixelRatio: 1 }, expected: [400, 320] },
+  { name: "phone", options: { coarse: true, stageWidth: 378, stageHeight: 520 }, expected: [378, 520] },
+  { name: "large touch screen", options: { coarse: true }, expected: [632, 316] },
+];
+
+for (const { name, options, expected } of resolutionCases) {
+  test(`initial canvas resolution on a ${name}`, () => {
+    const { handle, canvas, stats } = renderer(options);
+    assert.ok(handle);
+    assert.deepEqual([canvas.width, canvas.height], expected);
+    assert.equal(stats().draws, 0, "do not draw before the intersection observer confirms visibility");
+    handle.destroy();
+  });
+}
+
+for (const refreshHz of [60, 90, 120, 144]) {
+  test(`the idle figure sleeps and follows the pointer at 60 fps on a ${refreshHz} Hz display`, () => {
+    const figure = renderer();
+    figure.visible(true);
+    for (let frame = 0; frame < refreshHz; frame++) {
+      figure.window.emit("pointermove", { pointerType: "mouse", clientX: 0, clientY: 0 });
+      figure.tick(frame * 1000 / refreshHz);
+    }
+    assert.equal(figure.stats().draws, 1);
+    assert.equal(figure.stats().pending, 0);
+    for (let frame = refreshHz; frame < 2 * refreshHz; frame++) {
+      figure.moveOverFigure();
+      figure.tick(frame * 1000 / refreshHz);
+    }
+    assert.equal(figure.stats().draws, 61);
+    figure.handle!.destroy();
+  });
+}
+
+test("personal cards can reverse mid-entrance, settle in 320ms and reuse the figure behind them", () => {
+  const figure = renderer();
+  const handle = figure.handle!;
+  handle.setCards([{ label: "장르", title: "SF", lines: ["평균 ★ 4.7"] }]);
+  const card = figure.cardRow.children[0];
+  figure.visible(true);
+  figure.tick(0);
+  const initialDraws = figure.stats().draws;
+  handle.open();
+  figure.tick(20);
+  figure.tick(100);
+  const openingOpacity = Number(card.style.opacity);
+  assert.ok(openingOpacity > 0 && openingOpacity < 1);
+  handle.close();
+  figure.tick(120);
+  const closingOpacity = Number(card.style.opacity);
+  assert.ok(closingOpacity > 0 && closingOpacity < openingOpacity);
+  handle.open();
+  for (let time = 140; time <= 440; time += 20) figure.tick(time);
+  assert.equal(card.style.opacity, "1.000");
+  assert.equal(figure.stats().pending, 0);
+  assert.equal(figure.stats().draws, initialDraws);
+  figure.window.emit("resize");
+  figure.tick(460);
+  assert.equal(figure.stats().draws, initialDraws + 1);
+  handle.close();
+  for (let time = 480; time <= 700; time += 20) figure.tick(time);
+  assert.equal(figure.cardRow.hidden, true);
+  assert.equal(figure.stats().pending, 0);
+  handle.destroy();
+});
+
+for (const end of ["pointerup", "missing pointerup", "lostpointercapture", "blur", "hidden", "pointercancel"]) {
+  test(`mouse drag stops rotating on ${end} and buttonless movement cannot restart it`, () => {
+    const figure = renderer();
+    const handle = figure.handle!;
+    handle.setCards([{ label: "장르", title: "음악", lines: [] }]);
+    figure.visible(true);
+    handle.open();
+    for (let time = 0; time <= 400; time += 20) figure.tick(time);
+
+    const card = figure.cardRow.children[0];
+    const mouse = { target: card, pointerType: "mouse", pointerId: 1, isPrimary: true, button: 0, buttons: 1, clientX: 300, clientY: 200 };
+    const initial = card.style.transform;
+    figure.window.emit("pointerdown", mouse);
+    figure.tick(420);
+    figure.window.emit("pointermove", { ...mouse, clientX: 380 });
+    figure.tick(440);
+    const dragged = card.style.transform;
+    assert.notEqual(dragged, initial);
+
+    if (end === "hidden") {
+      figure.document.hidden = true;
+      figure.document.emit("visibilitychange");
+      figure.document.hidden = false;
+      figure.document.emit("visibilitychange");
+    } else if (end === "lostpointercapture") {
+      figure.stage.emit(end, mouse);
+    } else if (end !== "missing pointerup") {
+      figure.window.emit(end, { ...mouse, buttons: 0, clientX: 380 });
+    }
+    figure.window.emit("pointermove", { ...mouse, button: -1, buttons: 0, clientX: 520 });
+    for (let time = 460; time <= 900; time += 20) figure.tick(time);
+    assert.equal(card.style.transform, dragged);
+    assert.equal(figure.stats().pending, 0);
+    handle.destroy();
+  });
+}
+
+test("only the pointer that started a primary-button drag can turn or release the cards", () => {
+  const figure = renderer({ reducedMotion: true });
+  const handle = figure.handle!;
+  handle.setCards([{ label: "장르", title: "음악", lines: [] }]);
+  figure.visible(true);
+  handle.open();
+  figure.tick(0);
+  const card = figure.cardRow.children[0];
+  const initial = card.style.transform;
+  const mouse = { target: card, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: 1, clientX: 300, clientY: 200 };
+  figure.window.emit("pointerdown", { ...mouse, button: 2, buttons: 2 });
+  figure.window.emit("pointermove", { ...mouse, buttons: 2, clientX: 400 });
+  figure.tick(40);
+  assert.equal(card.style.transform, initial);
+
+  figure.window.emit("pointerdown", mouse);
+  const otherPointer = { ...mouse, pointerId: 2, pointerType: "touch", clientX: 400 };
+  figure.window.emit("pointermove", otherPointer);
+  figure.window.emit("pointerup", { ...otherPointer, buttons: 0 });
+  figure.tick(80);
+  assert.equal(card.style.transform, initial);
+  figure.window.emit("pointermove", { ...mouse, clientX: 400 });
+  figure.tick(120);
+  assert.notEqual(card.style.transform, initial);
+  handle.destroy();
+});
+
+test("reduced motion opens and closes a personal card row in one frame", () => {
+  const figure = renderer({ reducedMotion: true });
+  const handle = figure.handle!;
+  handle.setCards([{ label: "장르", title: "SF", lines: [] }]);
+  figure.visible(true);
+  figure.tick(0);
+  handle.open();
+  figure.tick(100);
+  assert.equal(figure.cardRow.children[0].style.opacity, "1.000");
+  assert.equal(figure.stats().pending, 0);
+  handle.close();
+  figure.tick(200);
+  assert.equal(figure.cardRow.hidden, true);
+  handle.destroy();
+});
+
+test("reading the preview stops rendering, and closing it allows the next gesture", () => {
+  const figure = renderer();
+  figure.visible(true);
+  figure.tick(0);
+  figure.handle!.open();
+  figure.tick(100);
+  assert.equal(figure.toggles.at(-1), true);
+  const drawsAtOpen = figure.stats().draws;
+  for (let frame = 1; frame <= 60; frame++) {
+    figure.moveOverFigure();
+    figure.tick(100 + frame * 1000 / 60);
+  }
+  assert.equal(figure.stats().draws, drawsAtOpen);
+  assert.equal(figure.stats().pending, 0);
+  figure.handle!.close();
+  figure.tick(1200);
+  assert.equal(figure.toggles.at(-1), false);
+  figure.handle!.pushGlasses("side");
+  figure.tick(1250);
+  assert.ok(figure.shaderValues.get("uHand")! > 0);
+  figure.handle!.destroy();
+});
+
+test("reduced motion caps pointer tracking at 30 fps and stops when the figure settles", () => {
+  const figure = renderer({ reducedMotion: true });
+  figure.visible(true);
+  for (let frame = 0; frame < 120; frame++) {
+    figure.moveOverFigure();
+    figure.tick(frame * 1000 / 120);
+  }
+  assert.equal(figure.stats().draws, 30);
+  for (let frame = 120; frame < 245; frame++) figure.tick(frame * 1000 / 120);
+  assert.equal(figure.stats().pending, 0);
+  figure.handle!.destroy();
+});
+
+test("the hand reaches the frame, lifts it and returns, with the extra bounce disabled for reduced motion", () => {
+  for (const reducedMotion of [false, true]) {
+    const figure = renderer({ reducedMotion });
+    figure.visible(true);
+    figure.tick(0);
+    figure.handle!.pushGlasses("side");
+    const poses = [];
+    for (let frame = 1; frame <= 39; frame++) {
+      const timeMs = frame * 1000 / 30;
+      figure.tick(timeMs);
+      poses.push({ timeMs, hand: figure.shaderValues.get("uHand"), slide: figure.shaderValues.get("uSlide")! });
+    }
+    const contact = poses.find(pose => pose.hand === 1);
+    assert.ok(contact && contact.timeMs >= 400 && contact.timeMs < 470);
+    assert.ok(poses.some(pose => pose.hand === 1 && pose.slide < 0.02), "glasses lift while the hand is touching them");
+    assert.equal(poses.some(pose => pose.slide < 0), !reducedMotion);
+    const rest = poses.find(pose => pose.timeMs > contact.timeMs && pose.hand === 0);
+    assert.ok(rest && rest.timeMs >= 1200 && rest.timeMs <= 1300);
+    figure.handle!.destroy();
   }
 });
 
-test("120 Hz screens are capped at 15 idle / 30 interactive draws per second; cards still open and close", () => {
-  const r = renderer();
-  r.visible(true);
-  for (let frame = 0; frame < 120; frame++) r.tick(frame * 1000 / 120);
-  assert.ok(r.stats().draws >= 14 && r.stats().draws <= 16);
-  const before = r.stats().draws;
-  r.handle!.open();
-  for (let frame = 120; frame < 240; frame++) r.tick(frame * 1000 / 120);
-  assert.ok(r.stats().draws - before >= 28 && r.stats().draws - before <= 31);
-  assert.equal(r.handle!.isOpen(), true);
-  assert.ok(r.toggles.includes(true));
-  r.handle!.close(); r.tick(2100);
-  assert.equal(r.handle!.isOpen(), false);
-  assert.equal(r.toggles.at(-1), false);
-  r.handle!.destroy();
+test("resting frames reuse the hand pose and restore it when the gesture finishes", () => {
+  const figure = renderer();
+  figure.visible(true);
+  for (let frame = 0; frame < 60; frame++) figure.tick(frame * 1000 / 60);
+  assert.equal(figure.handPoseUploads.length, 1);
+  const restingPose = figure.handPoseUploads[0];
+  figure.handle!.pushGlasses("side");
+  for (let frame = 60; frame < 85; frame++) figure.tick(frame * 1000 / 60);
+  assert.notDeepEqual(figure.handPoseUploads.at(-1), restingPose);
+  for (let frame = 85; frame < 140; frame++) figure.tick(frame * 1000 / 60);
+  assert.deepEqual(figure.handPoseUploads.at(-1), restingPose);
+  const uploadsAfterGesture = figure.handPoseUploads.length;
+  for (let frame = 140; frame < 180; frame++) figure.tick(frame * 1000 / 60);
+  assert.equal(figure.handPoseUploads.length, uploadsAfterGesture);
+  figure.handle!.destroy();
 });
 
 test("hidden/offscreen figures cancel rendering, resume once, and release GPU resources on unmount", () => {
@@ -126,12 +340,37 @@ test("hidden/offscreen figures cancel rendering, resume once, and release GPU re
   assert.ok([...r.window.listeners.values(), ...r.document.listeners.values()].every(handlers => handlers.size === 0));
 });
 
-test("slow frames reduce the actual capped buffer, not an ineffective pixel ratio", () => {
-  const r = renderer(); r.visible(true); r.handle!.open();
-  const before = r.canvas.width * r.canvas.height;
-  for (let frame = 0; frame < 16; frame++) r.tick(frame * 100);
-  assert.ok(r.canvas.width * r.canvas.height < before * 0.75);
-  r.handle!.destroy();
+test("a slow device keeps full detail at 30 fps, then retries 60 fps after sustained recovery", () => {
+  const figure = renderer();
+  figure.visible(true);
+  const initialWidth = figure.canvas.width;
+  let now = 0;
+  function advanceFrames(count: number, refreshHz: number) {
+    const drawsBefore = figure.stats().draws;
+    for (let frame = 0; frame < count; frame++) {
+      figure.moveOverFigure();
+      figure.tick(now);
+      now += 1000 / refreshHz;
+    }
+    return figure.stats().draws - drawsBefore;
+  }
+  advanceFrames(60, 30);
+  assert.equal(advanceFrames(120, 120), 30);
+  assert.equal(figure.canvas.width, initialWidth);
+  advanceFrames(1200, 120);
+  assert.equal(advanceFrames(120, 120), 60);
+  figure.handle!.destroy();
+});
+
+test("if 30 fps also misses its budget, the renderer reduces the actual canvas resolution", () => {
+  const figure = renderer();
+  figure.visible(true);
+  const initialArea = figure.canvas.width * figure.canvas.height;
+  for (let frame = 0; frame < 24; frame++) { figure.moveOverFigure(); figure.tick(frame * 100); }
+  assert.equal(figure.canvas.width * figure.canvas.height, initialArea);
+  for (let frame = 24; frame < 48; frame++) { figure.moveOverFigure(); figure.tick(frame * 100); }
+  assert.ok(figure.canvas.width * figure.canvas.height < initialArea * 0.75);
+  figure.handle!.destroy();
 });
 
 test("failed shaders release the failed context and context loss stops the loop", () => {

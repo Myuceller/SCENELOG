@@ -31,6 +31,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: Check page audit coverage
+        run: npm run quality:pages -- --list
       # main is built with production environment variables in the deployment job.
       - name: Build PR or development branch
         if: github.ref != 'refs/heads/main'

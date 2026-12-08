@@ -15,3 +15,11 @@
 .stage[data-preview] { min-height:360px; }
 .preview { position:absolute; inset:0; display:grid; place-items:center; padding:56px 16px 24px; border-radius:32px; background:linear-gradient(150deg,#eeebfaf5,#d8e0f6f5); }
 .trigger { display:block; min-height:44px; margin:4px auto 0; padding:0 16px; border:0; background:none; color:var(--ink); font:inherit; font-size:var(--fs-14); font-weight:600; text-decoration:underline; text-underline-offset:4px; cursor:pointer; }
+
+@media(prefers-reduced-motion:no-preference) {
+  .preview > article { animation:previewEnter .18s ease-out; }
+}
+@keyframes previewEnter {
+  from { opacity:0; transform:translateY(8px); }
+  to { opacity:1; transform:translateY(0); }
+}

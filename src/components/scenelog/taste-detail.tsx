@@ -26,11 +26,18 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
 
   // Fly out of the card that was tapped (first paint only; paging uses the slide animation).
   useLayoutEffect(() => {
-    const element = panel.current, origin = originOf(index);
+    const element = panel.current;
+    const origin = originOf(index);
     if (!element || !origin || reducedMotion()) return;
     const box = element.getBoundingClientRect();
-    const dx = origin.left + origin.width / 2 - (box.left + box.width / 2), dy = origin.top + origin.height / 2 - (box.top + box.height / 2), scale = Math.max(.18, origin.width / box.width);
-    element.animate([{ transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) scale(${scale})`, opacity: 0 }, { opacity: 1, offset: .25 }, { transform: "translate(-50%,-50%) scale(1)", opacity: 1 }], { duration: 700, easing: "cubic-bezier(.2,.8,.2,1)", fill: "both" });
+    const offsetX = origin.left + origin.width / 2 - (box.left + box.width / 2);
+    const offsetY = origin.top + origin.height / 2 - (box.top + box.height / 2);
+    const scale = Math.max(.18, origin.width / box.width);
+    const entrance = element.animate([
+      { transform: `translate(calc(-50% + ${offsetX}px),calc(-50% + ${offsetY}px)) scale(${scale})`, opacity: 0 },
+      { transform: "translate(-50%,-50%) scale(1)", opacity: 1 },
+    ], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
+    return () => entrance.cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -39,7 +46,12 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
     closing.current = true;
     const element = panel.current;
     if (!element || reducedMotion()) { onClose(); return; }
-    element.animate([{ transform: "translate(-50%,-50%) scale(1)", opacity: 1 }, { transform: "translate(-50%,-46%) scale(.92)", opacity: 0 }], { duration: 380, easing: "cubic-bezier(.4,0,.8,.4)", fill: "forwards" }).onfinish = onClose;
+    const current = getComputedStyle(element);
+    const transform = current.transform;
+    element.animate([
+      { transform, opacity: current.opacity },
+      { transform: `${transform} translateY(8px) scale(.98)`, opacity: 0 },
+    ], { duration: 150, easing: "ease-in", fill: "forwards" }).onfinish = onClose;
   }, [onClose]);
 
   const step = useCallback((direction: number) => { setSlide(direction); onChange((index + direction + count) % count); }, [index, count, onChange]);
@@ -48,6 +60,10 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
     closeButton.current?.focus({ preventScroll: true });
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, []);
+
+  useEffect(() => {
     // Capture phase + stopPropagation keeps Esc/arrows from also reaching the figure underneath.
     const onKey = (event: KeyboardEvent) => {
       if (!["Escape", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
@@ -55,7 +71,7 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
       if (event.key === "Escape") close(); else step(event.key === "ArrowRight" ? 1 : -1);
     };
     window.addEventListener("keydown", onKey, true);
-    return () => { window.removeEventListener("keydown", onKey, true); document.body.style.overflow = previousOverflow; };
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [close, step]);
 
   if (!active) return null;

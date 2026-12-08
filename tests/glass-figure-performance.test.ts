@@ -39,7 +39,7 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
     children: ElementStub[] = [];
     width = 0; height = 0; hidden = false; className = "";
     clientWidth = stageWidth;
-    style = { setProperty() {}, cursor: "" };
+    style = { setProperty() {}, cursor: "", opacity: "", transform: "" };
     classList = { add() {}, remove() {}, toggle() {} };
     appendChild(child: ElementStub) { this.children.push(child); return child; }
     get lastChild() { return this.children.at(-1); }
@@ -78,13 +78,14 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
     console: { error() {} },
   });
   const mount = testModule.exports as (stage: ElementStub, options: object) => {
+    setCards(cards: { label: string; title: string; lines: string[] }[]): void;
     open(): void; close(): void; destroy(): void; isOpen(): boolean; pushGlasses(mode: "side" | "middle"): void;
   } | null;
   const toggles: boolean[] = [];
   const handle = mount(stage, { cards: [], onToggle: (open: boolean) => toggles.push(open) });
   const canvas = stage.children[0];
   return {
-    handle, canvas, document, window, observers, toggles, shaderValues, handPoseUploads,
+    handle, canvas, cardRow: stage.children[1], document, window, observers, toggles, shaderValues, handPoseUploads,
     moveOverFigure() { stage.emit("pointermove", { pointerType: "mouse", clientX: 660, clientY: 240 }); },
     visible(value: boolean) { observers[0].callback([{ isIntersecting: value }]); },
     tick(time: number) { now = time; const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(time)); },
@@ -128,6 +129,54 @@ for (const refreshHz of [60, 90, 120, 144]) {
     figure.handle!.destroy();
   });
 }
+
+test("personal cards can reverse mid-entrance, settle in 320ms and reuse the figure behind them", () => {
+  const figure = renderer();
+  const handle = figure.handle!;
+  handle.setCards([{ label: "장르", title: "SF", lines: ["평균 ★ 4.7"] }]);
+  const card = figure.cardRow.children[0];
+  figure.visible(true);
+  figure.tick(0);
+  const initialDraws = figure.stats().draws;
+  handle.open();
+  figure.tick(20);
+  figure.tick(100);
+  const openingOpacity = Number(card.style.opacity);
+  assert.ok(openingOpacity > 0 && openingOpacity < 1);
+  handle.close();
+  figure.tick(120);
+  const closingOpacity = Number(card.style.opacity);
+  assert.ok(closingOpacity > 0 && closingOpacity < openingOpacity);
+  handle.open();
+  for (let time = 140; time <= 440; time += 20) figure.tick(time);
+  assert.equal(card.style.opacity, "1.000");
+  assert.equal(figure.stats().pending, 0);
+  assert.equal(figure.stats().draws, initialDraws);
+  figure.window.emit("resize");
+  figure.tick(460);
+  assert.equal(figure.stats().draws, initialDraws + 1);
+  handle.close();
+  for (let time = 480; time <= 700; time += 20) figure.tick(time);
+  assert.equal(figure.cardRow.hidden, true);
+  assert.equal(figure.stats().pending, 0);
+  handle.destroy();
+});
+
+test("reduced motion opens and closes a personal card row in one frame", () => {
+  const figure = renderer({ reducedMotion: true });
+  const handle = figure.handle!;
+  handle.setCards([{ label: "장르", title: "SF", lines: [] }]);
+  figure.visible(true);
+  figure.tick(0);
+  handle.open();
+  figure.tick(100);
+  assert.equal(figure.cardRow.children[0].style.opacity, "1.000");
+  assert.equal(figure.stats().pending, 0);
+  handle.close();
+  figure.tick(200);
+  assert.equal(figure.cardRow.hidden, true);
+  handle.destroy();
+});
 
 test("reading the preview stops rendering, and closing it allows the next gesture", () => {
   const figure = renderer();

@@ -8,14 +8,14 @@ import { ContentSkeleton } from '@/components/ui/content-skeleton';
 import { groupMovieCategoryLabels, groupMovieCategories, type GroupMovieCategory } from '@/types/group-movie';
 import styles from './groups-panel.module.css';
 
-export function GroupMoviePicker({ initialCategory, isSaving, note, onNoteChange, onSelect }: {
-  initialCategory: GroupMovieCategory;
+export function GroupMoviePicker({ category, onCategoryChange, isSaving, note, onNoteChange, onSelect }: {
+  category: GroupMovieCategory;
+  onCategoryChange: (category: GroupMovieCategory) => void;
   isSaving: boolean;
   note: string;
   onNoteChange: (note: string) => void;
   onSelect: (movie: ArchiveMovie, category: GroupMovieCategory) => void;
 }) {
-  const [category, setCategory] = useState(initialCategory);
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [pageNumber, setPageNumber] = useState(1);
@@ -38,7 +38,7 @@ export function GroupMoviePicker({ initialCategory, isSaving, note, onNoteChange
     </label>
     <div className={styles.shareCategoryChoice} role="group" aria-label="영화 공유 종류">
       {groupMovieCategories.map(movieCategory => <button type="button" key={movieCategory}
-        aria-pressed={category === movieCategory} onClick={() => setCategory(movieCategory)}>
+        aria-pressed={category === movieCategory} onClick={() => onCategoryChange(movieCategory)}>
         {groupMovieCategoryLabels[movieCategory]}
       </button>)}
     </div>

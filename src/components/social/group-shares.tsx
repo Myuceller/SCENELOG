@@ -22,9 +22,11 @@ export function GroupShares({
   shares,
   section,
   onSectionChange,
+  onAddToSection,
   onMovie,
   onList,
   onAction,
+  onVote,
   busy,
 }: {
   groupId: string;
@@ -32,9 +34,11 @@ export function GroupShares({
   shares: GroupShare[];
   section: GroupSection;
   onSectionChange: (section: GroupSection) => void;
+  onAddToSection: (section: GroupSection) => void;
   onMovie: (movie: ArchiveMovie) => void;
   onList: (listId: string) => void;
   onAction: (action: GroupAction) => Promise<boolean>;
+  onVote: (groupId: string, shareId: string | null) => void;
   busy: boolean;
 }) {
   const visibleShares = shares.filter((share) =>
@@ -42,7 +46,7 @@ export function GroupShares({
   );
 
   function castVote(share: GroupShare) {
-    void onAction({ action: "vote", groupId, shareId: share.myVote ? null : share.id });
+    onVote(groupId, share.myVote ? null : share.id);
   }
 
   function changeCategory(share: GroupShare, category: GroupMovieCategory) {
@@ -67,9 +71,12 @@ export function GroupShares({
         <p className={styles.voteHint}>한 사람당 한 표 · 다른 영화를 누르면 표가 바뀝니다</p>
       )}
       {visibleShares.length === 0 && (
-        <p className={styles.emptyShares}>
-          아직 {section === "lists" ? "공유한 리스트" : groupMovieCategoryLabels[section]}가 없어요.
-        </p>
+        <div className={styles.emptyShares}>
+          <p>아직 {section === "lists" ? "공유한 리스트" : groupMovieCategoryLabels[section]}가 없어요.</p>
+          <button type="button" onClick={() => onAddToSection(section)}>
+            ＋ {section === "lists" ? "리스트 공유하기" : `${groupMovieCategoryLabels[section]} 추가하기`}
+          </button>
+        </div>
       )}
       <div className={styles.shares}>
         {visibleShares.map((share) => (

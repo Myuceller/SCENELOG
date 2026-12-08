@@ -8,6 +8,7 @@ import {
 } from "@/lib/api/groups";
 import { requestSocial } from "@/lib/api/social";
 import { requestLists } from "@/lib/api/film-lists";
+import { GroupVoteQueue } from "@/lib/group-vote-queue";
 import type { ArchiveMovie } from "@/lib/archive-movies";
 import type { FilmList } from "@/types/film-list";
 import type { SocialList, SocialProfile } from "@/types/social";
@@ -40,6 +41,8 @@ export function GroupsPanel({
   } | null>(null);
   const [error, setError] = useState("");
   const [isSubmittingGroupAction, setSubmittingGroupAction] = useState(false);
+  const voteRequestsRef = useRef(new GroupVoteQueue());
+  const voteRevisionRef = useRef(0);
   const [revision, setRevision] = useState(0);
   const [isCreatingGroup, setCreatingGroup] = useState(false);
   const [isInvitingFriends, setInvitingFriends] = useState(false);
@@ -54,6 +57,8 @@ export function GroupsPanel({
   const [friendPage, setFriendPage] = useState(1);
   const [invitees, setInvitees] = useState<string[]>([]);
   const [shareType, setShareType] = useState<"movie" | "list" | null>(null);
+  const [composerNavigation, setComposerNavigation] = useState(0);
+  const shareComposerRef = useRef<HTMLDivElement>(null);
   const [lists, setLists] = useState<FilmList[] | null>(null);
   const [listsFailed, setListsFailed] = useState(false);
   const [openedList, setOpenedList] = useState<FilmList | null>(null);
@@ -66,6 +71,12 @@ export function GroupsPanel({
   const currentGroupDetailError =
     groupDetailError?.groupId === groupId ? groupDetailError.message : "";
   const groupLoadError = groupId ? currentGroupDetailError : groupOverviewError;
+
+  useEffect(() => {
+    if (composerNavigation > 0) {
+      shareComposerRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [composerNavigation]);
 
   useEffect(() => {
     return () => sharedListRequestRef.current?.abort();
@@ -113,9 +124,10 @@ export function GroupsPanel({
       return;
     }
     const controller = new AbortController();
+    const voteRevision = voteRevisionRef.current;
     fetchGroupDetail({ userId, groupId, signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && voteRevision === voteRevisionRef.current && !voteRequestsRef.current.hasPendingVote(groupId)) {
           setGroupDetail(data);
           setGroupDetailError(null);
         }
@@ -183,6 +195,42 @@ export function GroupsPanel({
     },
     [userId],
   );
+
+  function updateDisplayedVote(targetGroupId: string, shareId: string | null) {
+    setGroupDetail((detail) => {
+      if (!detail || detail.group.id !== targetGroupId) return detail;
+      return {
+        ...detail,
+        shares: detail.shares.map((share) => {
+          const hasVote = share.id === shareId;
+          if (share.myVote === hasVote) return share;
+          return { ...share, myVote: hasVote, voteCount: share.voteCount + (hasVote ? 1 : -1) };
+        }),
+      };
+    });
+  }
+
+  function submitVote(targetGroupId: string, shareId: string | null) {
+    voteRevisionRef.current += 1;
+    setError("");
+    updateDisplayedVote(targetGroupId, shareId);
+    void voteRequestsRef.current.enqueue({
+      groupId: targetGroupId,
+      shareId,
+      initialShareId: groupDetail?.group.id === targetGroupId
+        ? groupDetail.shares.find((share) => share.myVote)?.id ?? null
+        : null,
+      saveVote: (nextShareId) => applyGroupAction({ userId, action: { action: "vote", groupId: targetGroupId, shareId: nextShareId } }),
+      onFailure: (confirmedShareId, error) => {
+        updateDisplayedVote(targetGroupId, confirmedShareId);
+        setError(error instanceof Error ? `투표를 저장하지 못했어요. ${error.message}` : "투표를 저장하지 못했어요. 다시 시도해 주세요.");
+      },
+      onSettled: () => {
+        voteRevisionRef.current += 1;
+        setRevision((value) => value + 1);
+      },
+    });
+  }
   function closeSharedFilmList() {
     sharedListRequestRef.current?.abort();
     sharedListRequestRef.current = null;
@@ -197,6 +245,23 @@ export function GroupsPanel({
     setGroupDetailError(null);
     setShareType(null);
     setGroupId(nextGroupId);
+  }
+
+  function openShareComposer(targetSection: GroupSection, shouldScroll = false) {
+    closeSharedFilmList();
+    if (targetSection === "lists") {
+      if (shareType !== "list") {
+        setLists(null);
+        setListsFailed(false);
+        setNote("");
+      }
+      setShareType("list");
+    } else {
+      if (shareType !== "movie") setNote("");
+      setMovieCategory(targetSection);
+      setShareType("movie");
+    }
+    if (shouldScroll) setComposerNavigation((version) => version + 1);
   }
 
   function retryGroupLoad() {
@@ -401,29 +466,19 @@ export function GroupsPanel({
             canInvite={groupDetail.group.ownerId === userId}
             onBack={() => selectGroup(null)}
             onInvite={() => openFriendInvitationForm(false)}
-            onShareMovie={() => {
-              closeSharedFilmList();
-              setMovieCategory(section === "lists" ? "recommendation" : section);
-              setShareType("movie");
-              setNote("");
-            }}
-            onShareList={() => {
-              closeSharedFilmList();
-              setLists(null);
-              setListsFailed(false);
-              setShareType("list");
-              setNote("");
-            }}
+            onShareMovie={() => openShareComposer(section === "lists" ? "recommendation" : section)}
+            onShareList={() => openShareComposer("lists")}
           />
           {shareType && (
-            <div className={styles.shareComposer}>
+            <div ref={shareComposerRef} className={styles.shareComposer}>
               <div className={styles.shareComposerHeader}>
                 <h3>{shareType === "movie" ? "영화 공유" : "내 리스트 공유"}</h3>
                 <button type="button" className={styles.closeComposer} aria-label="공유 화면 닫기" onClick={() => setShareType(null)}><X size={18} aria-hidden="true" /></button>
               </div>
               {shareType === "movie" ? (
                 <GroupMoviePicker
-                  initialCategory={movieCategory}
+                  category={movieCategory}
+                  onCategoryChange={setMovieCategory}
                   isSaving={isGroupBusy}
                   note={note}
                   onNoteChange={setNote}
@@ -476,9 +531,11 @@ export function GroupsPanel({
             shares={groupDetail.shares}
             section={section}
             onSectionChange={setSection}
+            onAddToSection={(targetSection) => openShareComposer(targetSection, true)}
             onMovie={onMovie}
             onList={(id) => void openSharedFilmList(id)}
             onAction={submitGroupAction}
+            onVote={submitVote}
             busy={isGroupBusy}
           />
         </>

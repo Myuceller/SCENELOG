@@ -31,10 +31,10 @@
 .filmPoster { position:relative; width:100%; aspect-ratio:2/3; }
 .filmPoster img { display:block; width:100%; height:100%; object-fit:cover; border-radius:8px; }
 .filmPoster span { position:absolute; top:6px; left:6px; display:grid; place-items:center; min-width:20px; height:20px; padding:0 4px; border-radius:5px; background:#171717c9; color:#fff; font-size:10px; }
-.filmTile h3 { height:2.8em; margin:8px 0 3px; font-size:13px; line-height:1.4; font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-.filmTile small { display:block; font-size:11px; color:#90909b; }
+.filmGallery .filmTile h3 { margin:8px 0 3px; font-size:13px; line-height:1.4; font-weight:600; word-break:keep-all; overflow-wrap:anywhere; }
+.filmGallery .filmTile small { display:block; font-size:11px; line-height:1.4; color:#90909b; }
 .filmTile p { margin:8px 0 0; color:#707079; font-size:12px; line-height:1.5; white-space:pre-wrap; overflow-wrap:anywhere; }
-.root .filmTileButton { display:block; width:100%; padding:0; border:0; border-radius:8px; background:transparent; text-align:left; }
+.filmGallery .filmTileButton { display:block; width:100%; min-height:0; padding:0; border:0; border-radius:8px; background:transparent; color:inherit; text-align:left; cursor:pointer; }
 .root .back { border:0; padding-left:0; color:#707079; background:transparent; }
 @media(max-width:440px) { .root .card { padding:14px; } .filmGridRow { gap:10px; padding-bottom:20px; } }
 .preview { display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; color:#707079; }

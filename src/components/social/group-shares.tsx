@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { ArrowRight, Check, ListVideo, MoreHorizontal } from "lucide-react";
 import type { ArchiveMovie } from "@/lib/archive-movies";
 import { groupMovieCategoryLabels, type GroupMovieCategory } from "@/types/group-movie";
 import type { GroupAction, GroupShare } from "@/types/group";
@@ -72,23 +73,30 @@ export function GroupShares({
       )}
       <div className={styles.shares}>
         {visibleShares.map((share) => (
-          <article key={share.id} className={styles.share}>
-            {share.movie && <Image src={share.movie.poster} width={48} height={72} alt="" />}
+          <article key={share.id} className={`${styles.share} ${styles.sharedCard}`}>
             <div className={styles.shareBody}>
-              <strong>{share.movie ? share.movie.title : share.listTitle}</strong>
-              <small>{share.authorName}님이 공유</small>
-              {share.note && <p>{share.note}</p>}
-              <div className={styles.shareActions}>
-                {share.movie && (
-                  <button type="button" onClick={() => share.movie && onMovie(share.movie)}>
-                    영화 보기
-                  </button>
+              <button
+                type="button"
+                className={styles.shareIdentity}
+                onClick={() => {
+                  if (share.movie) onMovie(share.movie);
+                  else if (share.listId) onList(share.listId);
+                }}
+                aria-label={`${share.movie ? share.movie.title : share.listTitle} ${share.movie ? "영화" : "리스트"} 보기`}
+              >
+                {share.movie ? (
+                  <Image src={share.movie.poster} width={48} height={72} alt="" />
+                ) : (
+                  <span className={styles.sharedListIcon} aria-hidden="true"><ListVideo size={22} /></span>
                 )}
-                {share.listId && (
-                  <button type="button" onClick={() => share.listId && onList(share.listId)}>
-                    리스트 보기
-                  </button>
-                )}
+                <span className={styles.shareIdentityText}>
+                  <strong>{share.movie ? share.movie.title : share.listTitle}</strong>
+                  <small>{share.listId && "리스트 · "}{share.authorName}님이 공유</small>
+                </span>
+                <ArrowRight size={16} aria-hidden="true" className={styles.shareDetailArrow} />
+              </button>
+              {share.note && <p className={styles.shareNoteText}>{share.note}</p>}
+              {share.movie && <div className={styles.shareActions}>
                 {section === "watchlist" && (
                   <button
                     type="button"
@@ -100,46 +108,31 @@ export function GroupShares({
                     {share.myVote ? "투표 취소" : "투표"} · {share.voteCount}표
                   </button>
                 )}
+                {(section === "recommendation" || section === "watched") && (
+                  <button type="button" className={styles.moveMovie} disabled={busy}
+                    onClick={() => changeCategory(share, "watchlist")}>
+                    ＋ 같이 볼 영화
+                  </button>
+                )}
                 {section === "watchlist" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => changeCategory(share, "watched")}
-                  >
-                    함께 봤어요
+                  <button type="button" className={styles.moveMovie} disabled={busy}
+                    onClick={() => changeCategory(share, "watched")}>
+                    <Check size={14} aria-hidden="true" /> 함께 봤어요
                   </button>
                 )}
-                {section === "watched" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => changeCategory(share, "watchlist")}
-                  >
-                    같이 볼 영화로
-                  </button>
-                )}
-                {section === "recommendation" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => changeCategory(share, "watchlist")}
-                  >
-                    같이 볼 영화로
-                  </button>
-                )}
-                {share.authorId === userId && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void onAction({ action: "removeShare", groupId, shareId: share.id })
-                    }
-                  >
-                    공유 취소
-                  </button>
-                )}
-              </div>
+              </div>}
             </div>
+            {share.authorId === userId && <details className={styles.shareMenu}>
+              <summary aria-label={`${share.movie ? share.movie.title : share.listTitle} 더보기`}>
+                <MoreHorizontal size={20} aria-hidden="true" />
+              </summary>
+              <div className={styles.shareMenuPopup}>
+                <button type="button" disabled={busy} onClick={(event) => {
+                  event.currentTarget.closest("details")?.removeAttribute("open");
+                  void onAction({ action: "removeShare", groupId, shareId: share.id });
+                }}>공유 취소</button>
+              </div>
+            </details>}
           </article>
         ))}
       </div>

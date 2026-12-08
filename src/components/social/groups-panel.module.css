@@ -63,3 +63,64 @@
 .photoCamera { position:absolute; right:-4px; bottom:-4px; display:grid; place-items:center; width:26px; height:26px; border:2px solid #fff; border-radius:50%; background:#29292e; color:#fff; }
 .root .photoReset { display:block; width:100%; min-height:32px; padding:4px 0; border:0; background:transparent; color:#686873; font-size:11px; text-align:center; white-space:nowrap; }
 .root .photoError { position:absolute; z-index:2; top:100%; left:0; width:220px; margin:4px 0 0; padding:8px; border:1px solid #f1d8d3; border-radius:8px; background:#fff; color:#b33120; font-size:12px; }
+.shareComposer { margin:16px 0 24px; padding:20px; border:1px solid #e8e8ed; border-radius:16px; background:#fff; }
+.shareComposerHeader { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.root .shareComposerHeader h3 { margin:0; font-size:16px; }
+.root .closeComposer { display:grid; place-items:center; flex:none; width:36px; min-height:36px; padding:0; border:0; border-radius:50%; background:#f3f3f6; color:#707079; }
+.root .shareSearch { display:flex; align-items:center; gap:10px; margin:0 0 12px; padding:0 12px; border:1px solid #ededf1; border-radius:10px; background:#f7f7f9; color:#8b8b95; }
+.root label.shareSearch > input:not([type=checkbox]) { flex:1; min-width:0; margin:0; padding:12px 0; border:0; background:transparent; color:#222228; font-weight:400; }
+.root .shareSearch input:focus-visible { outline:0; }
+.shareSearch:focus-within { outline:2px solid #a8a8b5; outline-offset:2px; }
+.shareCategoryChoice { display:flex; flex-wrap:wrap; gap:6px; }
+.root .shareCategoryChoice button { min-height:36px; padding:7px 12px; border:1px solid #e9e9ed; border-radius:999px; color:#777781; font-size:12px; }
+.root .shareCategoryChoice button[aria-pressed=true] { border-color:#e5e5eb; background:#eeeeF3; color:#303037; font-weight:600; }
+.shareNote { margin:12px 0 0; font-size:12px; color:#73737d; }
+.shareNote summary { display:inline-block; cursor:pointer; list-style:none; padding:6px 0; }
+.shareNote summary::-webkit-details-marker { display:none; }
+.shareNote summary span { color:#a0a0aa; }
+.root .shareNote label { margin:4px 0 0; }
+.root .shareNote input { margin:0; font-weight:400; }
+.shareComposer input::placeholder { color:#a5a5af; opacity:1; }
+.root .shareComposer > p { margin:0 0 12px; font-size:13px; }
+@media(max-width:420px) { .shareComposer { padding:16px; } }
+.root .movieSearchResult { display:flex; align-items:center; gap:12px; width:100%; min-width:0; padding:8px; border:0; border-bottom:1px solid #f0f0f3; border-radius:8px; background:transparent; text-align:left; }
+.root .movieSearchResult:hover { background:#f7f7f9; }
+.movieSearchResult img { width:40px; height:60px; flex:none; border-radius:5px; object-fit:cover; }
+.movieSearchText { flex:1; min-width:0; }
+.movieSearchText strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; font-weight:600; }
+.movieSearchText small { display:block; margin-top:4px; color:#898994; font-size:12px; }
+.movieSearchAdd { flex:none; color:#8b8b95; }
+.sharedCard { position:relative; align-items:flex-start; padding:16px; }
+.root .shareIdentity { display:flex; align-items:center; gap:12px; width:100%; min-width:0; min-height:72px; margin:0; padding:0; border:0; border-radius:6px; background:transparent; text-align:left; }
+.shareIdentity img { width:48px; height:72px; flex:none; border-radius:5px; object-fit:cover; }
+.shareIdentityText { flex:1; min-width:0; padding-right:4px; }
+.shareIdentityText strong { overflow-wrap:anywhere; line-height:1.4; }
+.shareDetailArrow { flex:none; color:#a3a3ac; }
+.sharedCard:has(.shareMenu) .shareDetailArrow { display:none; }
+.root .shareNoteText { margin:10px 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.root .sharedCard .shareActions { margin-top:12px; }
+.root .sharedCard .shareActions button { display:inline-flex; align-items:center; gap:5px; min-height:36px; padding:7px 11px; font-size:12px; }
+.root .moveMovie { border-color:#eeeef2; background:#f7f7f9; color:#5a5a64; font-weight:600; }
+.shareMenu { position:relative; flex:none; }
+.shareMenu summary { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; color:#81818c; cursor:pointer; list-style:none; }
+.shareMenu summary::-webkit-details-marker { display:none; }
+.shareMenu summary:hover,.shareMenu[open] summary { background:#f2f2f5; }
+.shareMenu summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.shareMenuPopup { position:absolute; z-index:3; top:40px; right:0; min-width:116px; padding:5px; border:1px solid #eeeef2; border-radius:10px; background:#fff; box-shadow:0 6px 20px #0000001a; }
+.root .shareMenuPopup button { display:block; width:100%; min-height:40px; margin:0; padding:8px 10px; border:0; background:transparent; text-align:left; font-size:13px; color:#ad3725; }
+.sharedListIcon { display:grid; place-items:center; width:48px; height:72px; flex:none; border-radius:5px; background:#f0f0f4; color:#8d8d98; }
+.root .inviteDescription { margin:8px 0 24px; font-size:13px; }
+.inviteListHeading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 10px; font-size:13px; }
+.inviteListHeading span { color:#898994; font-size:12px; }
+.people { display:grid; gap:6px; }
+.root .people .inviteFriend { display:flex; align-items:center; gap:12px; min-height:60px; margin:0; padding:10px 12px; border:1px solid #ededf1; border-radius:12px; background:#fff; cursor:pointer; }
+.root .people .inviteFriend:has(input:checked) { border-color:#dddde5; background:#f7f7fa; }
+.inviteAvatar { display:grid; place-items:center; flex:none; width:38px; height:38px; }
+.inviteName { flex:1; min-width:0; overflow-wrap:anywhere; font-size:14px; font-weight:600; }
+.inviteFriend input { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+.inviteCheck { display:grid; place-items:center; flex:none; width:22px; height:22px; border:1px solid #d9d9e1; border-radius:50%; background:#fff; color:transparent; }
+.inviteFriend input:checked + .inviteCheck { border-color:#34343a; background:#34343a; color:#fff; }
+.inviteFriend input:focus-visible + .inviteCheck { outline:2px solid var(--accent,#ff5030); outline-offset:3px; }
+.root .noInviteFriends { margin:0; padding:28px 10px; text-align:center; color:#898994; }
+.invitePagination { justify-content:center; }
+.root .inviteSubmit { width:100%; margin-top:20px; }

@@ -9,15 +9,31 @@ export function Avatar({ id, small = false }: { id: AccountId; small?: boolean }
   const account = accounts.find(a => a.id === id) ?? { name: "나의 계정", initial: "나", color: "#e8e8e8" };
   return <span className={`${styles.avatar} ${small ? styles.smallAvatar : ""}`} style={{ background: account.color }} aria-label={account.name}>{account.initial}<i /></span>;
 }
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
-  return <div className={styles.empty}><span>＋</span><h3>{title}</h3>{children && <p>{children}</p>}</div>;
+export function Empty({ title, children, headingLevel = 3 }: { title: string; children?: ReactNode; headingLevel?: 2 | 3 }) {
+  const Heading = headingLevel === 2 ? "h2" : "h3";
+  return <div className={styles.empty}><span aria-hidden="true">＋</span><Heading className={styles.emptyTitle}>{title}</Heading>{children && <p>{children}</p>}</div>;
 }
 export function Modal({ title, children, onClose, wide = false, beforeClose }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; beforeClose?: () => boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const timer = useRef<number | null>(null);
   const [closing, setClosing] = useState(false);
-  useEffect(() => { const el = ref.current; el?.showModal(); el?.querySelector<HTMLElement>("[data-modal-title]")?.focus({ preventScroll: true }); return () => { el?.close(); if (timer.current !== null) window.clearTimeout(timer.current); }; }, []);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-modal-title]")?.focus({ preventScroll: true });
+    return () => {
+      dialog.close();
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      // React can detach the dialog before this cleanup. Only restore focus
+      // when it has not already moved to another open dialog or control.
+      if (trigger instanceof HTMLElement && trigger.isConnected && document.activeElement === document.body) {
+        trigger.focus({ preventScroll: true });
+      }
+    };
+  }, []);
   // Play the slide-down before the parent unmounts the dialog.
   const close = useCallback(() => {
     if (timer.current !== null || beforeClose?.() === false) return;

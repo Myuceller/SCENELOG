@@ -6,9 +6,8 @@ import styles from "./scenelog.module.css";
 type Item<T extends string> = { id: T; label: string; short: string; icon: ComponentType<{ size?: number; strokeWidth?: number; "aria-hidden"?: boolean | "true" | "false" }> };
 
 /** Main menu. One pill slides to the active item, so the highlight glides instead of jumping. */
-export function MainNav<T extends string>({ items, view, navigate, labelFor, extra }: {
+export function MainNav<T extends string>({ items, view, navigate, extra }: {
   items: readonly Item<T>[]; view: string; navigate: (view: T) => void;
-  /** Accessible name for an item, when it is more than the plain label. */ labelFor?: (item: Item<T>) => string;
   /** Extra content inside an item, such as a count badge. */ extra?: (item: Item<T>) => ReactNode;
 }) {
   const nav = useRef<HTMLElement>(null);
@@ -44,8 +43,12 @@ export function MainNav<T extends string>({ items, view, navigate, labelFor, ext
 
   return <nav className={styles.nav} ref={nav} aria-label="주 메뉴">
     <span className={styles.navPill} aria-hidden="true" />
-    {items.map(item => <a href={`#${item.id}`} key={item.id} aria-label={labelFor ? labelFor(item) : item.label} aria-current={view === item.id ? "page" : undefined} className={view === item.id ? styles.activeNav : ""} onClick={event => { event.preventDefault(); navigate(item.id); }}>
-      <item.icon size={22} strokeWidth={1.8} aria-hidden="true" /><span className={styles.navFull}>{item.label}</span><span className={styles.navShort} aria-hidden="true">{item.short}</span>{extra?.(item)}
+    {items.map(item => <a href={`#${item.id}`} key={item.id} aria-current={view === item.id ? "page" : undefined} className={view === item.id ? styles.activeNav : ""} onClick={event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      navigate(item.id);
+    }}>
+      <item.icon size={22} strokeWidth={1.8} aria-hidden="true" /><span className={styles.navFull}>{item.label}</span><span className={styles.navShort}>{item.short}</span>{extra?.(item)}
     </a>)}
   </nav>;
 }

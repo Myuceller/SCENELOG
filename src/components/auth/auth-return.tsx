@@ -51,7 +51,7 @@ export function AuthReturn({ resetPassword = false }: { resetPassword?: boolean 
     finally { setBusy(false); }
   }
 
-  return <main style={{ maxWidth: 440, margin: "80px auto", padding: 24 }}>
+  return <main id="main" tabIndex={-1} style={{ maxWidth: 440, margin: "80px auto", padding: 24 }}>
     <h1>{resetPassword ? "비밀번호 재설정" : "로그인 확인"}</h1>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {done ? <p role="status">비밀번호를 변경했습니다.</p> : ready ? <form className={styles.form} onSubmit={submit}>

@@ -1,7 +1,7 @@
 .wrap { position:relative; margin:0 0 4px; }
 .stage { height:520px; border-radius:32px; overflow:hidden; background:linear-gradient(180deg,#ebe8fb,#cfd5f8); }
 .stage[data-unavailable] { height:160px; background:linear-gradient(180deg,#ebe8fb,#cfd5f8); }
-.hint { margin:12px 0 0; text-align:center; font-size:var(--fs-14); font-weight:600; color:#77777f; }
+.hint { margin:12px 0 0; text-align:center; font-size:var(--fs-14); font-weight:600; color:var(--muted); }
 @media(min-width:1000px) { .stage { height:640px; } }
 /* The figure sizes card text from the card width, which is tiny on phones; keep it readable. */
 .stage :global(.gf-card) small { font-size:max(var(--fs-11),calc(var(--cw,200px)*.06)); letter-spacing:.02em; text-transform:none; line-height:1.3; }

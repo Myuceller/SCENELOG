@@ -15,12 +15,15 @@ class EventTargetStub {
   emit(type: string, event: Record<string, unknown> = {}) { this.listeners.get(type)?.forEach(handler => handler(event)); }
 }
 
-function renderer({ coarse = false, failShader = false, stageWidth = 1280, stageHeight = 640, devicePixelRatio = 2 } = {}) {
+function renderer({ coarse = false, reducedMotion = false, failShader = false, stageWidth = 1280, stageHeight = 640, devicePixelRatio = 2 } = {}) {
   let now = 0, sequence = 0, draws = 0, released = 0, deletedBuffers = 0, deletedPrograms = 0, deletedShaders = 0;
   const frames = new Map<number, (time: number) => void>();
+  const shaderValues = new Map<string, number>();
   const gl = new Proxy({
     getShaderParameter: () => !failShader,
     getProgramParameter: () => true,
+    getUniformLocation: (_program: object, name: string) => name,
+    uniform1f: (name: string, value: number) => shaderValues.set(name, value),
     createShader: () => ({}), createProgram: () => ({}), createBuffer: () => ({}),
     getExtension: () => ({ loseContext: () => { released++; } }),
     drawArrays: () => { draws++; },
@@ -56,7 +59,10 @@ function renderer({ coarse = false, failShader = false, stageWidth = 1280, stage
   }
   const window = Object.assign(new EventTargetStub(), {
     devicePixelRatio, innerWidth: 1440, innerHeight: 900,
-    matchMedia: (query: string) => ({ matches: query === (coarse ? "(pointer: coarse)" : "(pointer: fine)") }),
+    matchMedia(query: string) {
+      if (query === "(prefers-reduced-motion: reduce)") return { matches: reducedMotion };
+      return { matches: query === (coarse ? "(pointer: coarse)" : "(pointer: fine)") };
+    },
     IntersectionObserver: IntersectionObserverStub,
   });
   const testModule = { exports: {} as unknown };
@@ -68,13 +74,13 @@ function renderer({ coarse = false, failShader = false, stageWidth = 1280, stage
     console: { error() {} },
   });
   const mount = testModule.exports as (stage: ElementStub, options: object) => {
-    open(): void; close(): void; destroy(): void; isOpen(): boolean;
+    open(): void; close(): void; destroy(): void; isOpen(): boolean; pushGlasses(mode: "side" | "middle"): void;
   } | null;
   const toggles: boolean[] = [];
   const handle = mount(stage, { cards: [], onToggle: (open: boolean) => toggles.push(open) });
   const canvas = stage.children[0];
   return {
-    handle, canvas, document, window, observers, toggles,
+    handle, canvas, document, window, observers, toggles, shaderValues,
     visible(value: boolean) { observers[0].callback([{ isIntersecting: value }]); },
     tick(time: number) { now = time; const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(time)); },
     stats: () => ({ draws, pending: frames.size, released, deletedBuffers, deletedPrograms, deletedShaders }),
@@ -114,6 +120,28 @@ test("120 Hz screens are capped at 15 idle / 30 interactive draws per second; ca
   assert.equal(r.handle!.isOpen(), false);
   assert.equal(r.toggles.at(-1), false);
   r.handle!.destroy();
+});
+
+test("the hand reaches the frame, lifts it and returns, with the extra bounce disabled for reduced motion", () => {
+  for (const reducedMotion of [false, true]) {
+    const figure = renderer({ reducedMotion });
+    figure.visible(true);
+    figure.tick(0);
+    figure.handle!.pushGlasses("side");
+    const poses = [];
+    for (let frame = 1; frame <= 39; frame++) {
+      const timeMs = frame * 1000 / 30;
+      figure.tick(timeMs);
+      poses.push({ timeMs, hand: figure.shaderValues.get("uHand"), slide: figure.shaderValues.get("uSlide")! });
+    }
+    const contact = poses.find(pose => pose.hand === 1);
+    assert.ok(contact && contact.timeMs >= 400 && contact.timeMs < 470);
+    assert.ok(poses.some(pose => pose.hand === 1 && pose.slide < 0.02), "glasses lift while the hand is touching them");
+    assert.equal(poses.some(pose => pose.slide < 0), !reducedMotion);
+    const rest = poses.find(pose => pose.timeMs > contact.timeMs && pose.hand === 0);
+    assert.ok(rest && rest.timeMs >= 1200 && rest.timeMs <= 1300);
+    figure.handle!.destroy();
+  }
 });
 
 test("hidden/offscreen figures cancel rendering, resume once, and release GPU resources on unmount", () => {

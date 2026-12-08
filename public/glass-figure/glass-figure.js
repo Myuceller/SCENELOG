@@ -71,7 +71,7 @@
     var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     var listeners = [], observers = [], dead = false;
     function on(t, type, fn, o) { t.addEventListener(type, fn, o); listeners.push([t, type, fn, o]); }
-    var fig = { yaw: 0, pitch: 0, vy: 0, vp: 0, ty: 0, tp: 0, pulse: 0, last: -1e9, used: false, slide: 0.9, g: -1, s0: 0, s1: 0, mode: 'side', queue: null, taps: 0, lastTap: -1e9 };
+    var fig = { yaw: 0, pitch: 0, vy: 0, vp: 0, ty: 0, tp: 0, pulse: 0, last: -1e9, used: false, slide: 0.9, gestureElapsedSeconds: -1, initialSlide: 0, contactSlide: 0, mode: 'side', queue: null, taps: 0, lastTap: -1e9 };
     function nod() { fig.vp -= 5.5; fig.pulse = 1; }
 
     var gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'default' });
@@ -159,12 +159,14 @@
     '  d=smin(d,ell(q-vec3(.07,.1,-.2),vec3(.095,.06,.1)),.06);',
     '  return d;}',
     'float brainAt(vec3 h){float bb=length(h-vec3(0.,.02,-.06))-.56;if(bb>.08)return bb;return sdBrain(h);}',
+    'float lensOpening(vec2 lensPoint){',
+    '  vec2 edge=abs(lensPoint)-vec2(.07,.03);',
+    '  return length(max(edge,0.))+min(max(edge.x,edge.y),0.)-.022;}',
     'float sdGl(vec3 p){',
     '  p.y+=.05*uSlide;p.z-=.022*uSlide;',
     '  vec3 q=vec3(abs(p.x),p.y,p.z);',
     '  float zc=.472-q.x*q.x*1.1;',
-    '  vec2 w=abs(q.xy-vec2(.155,-.01))-vec2(.07,.03);',
-    '  float r2=length(max(w,0.))+min(max(w.x,w.y),0.)-.022;',
+    '  float r2=lensOpening(q.xy-vec2(.155,-.01));',
     '  float band=abs(r2-.011)-.011;',
     '  vec2 bw=abs(q.xy-vec2(0.,.024))-vec2(.045,.018);',
     '  band=min(band,length(max(bw,0.))+min(max(bw.x,bw.y),0.));',
@@ -194,14 +196,34 @@
     '  c+=vec3(.8)*smoothstep(.86,.99,d.y);',
     '  c+=vec3(1.3)*smoothstep(.05,.0,abs(d.x+.2)-.12)*smoothstep(.04,.0,abs(d.y-.25)-.16)*step(.2,d.z);',
     '  return c;}',
-    'vec3 shadeG(vec3 n,vec3 rd){',
+    'vec3 shadeFrame(vec3 hit,vec3 rd){',
+    '  vec3 n=nGl(hit);',
     '  vec3 L=normalize(vec3(-.45,.6,.66));',
     '  float dif=clamp(dot(n,L),0.,1.);',
     '  vec3 c=uAccent*(.62+.5*dif);',
     '  float f=.04+.96*pow(1.-max(dot(n,-rd),0.),5.);',
     '  c=mix(c,env(reflect(rd,n)),f*.55+.05);',
     '  c+=vec3(1.)*pow(max(dot(reflect(rd,n),L),0.),50.)*.55;',
-    '  return c;}',
+    '  vec3 framePoint=toHead(hit);',
+    '  vec2 pinOffset=vec2(abs(framePoint.x)-.252,framePoint.y+.05*uSlide-.026);',
+    '  float rivet=1.-smoothstep(.005,.011,length(pinOffset));',
+    '  return mix(c,vec3(.94,.82,.66)*(.66+.42*dif),rivet);}',
+    // A single plane per pair of lenses catches the light without a second ray march.
+    'vec3 coatLenses(vec3 color,vec3 ray,float surfaceDistance){',
+    '  vec3 origin=toHead(RO);',
+    '  vec3 direction=toHead(RO+ray)-origin;',
+    '  if(direction.z>=-.001)return color;',
+    '  float distanceToLens=(.446+.022*uSlide-origin.z)/direction.z;',
+    '  if(distanceToLens<=0.||distanceToLens>=surfaceDistance)return color;',
+    '  vec2 hit=origin.xy+direction.xy*distanceToLens;',
+    '  vec2 lensPoint=vec2(abs(hit.x)-.155,hit.y+.05*uSlide+.01);',
+    '  float edge=lensOpening(lensPoint);',
+    '  if(edge>=0.)return color;',
+    '  float stripe=hit.y+.05*uSlide+hit.x*.36+direction.x*.18;',
+    '  float glint=1.-smoothstep(.003,.019,abs(stripe));',
+    '  float coverage=1.-smoothstep(-.006,0.,edge);',
+    '  vec3 coated=mix(color,vec3(.58,.75,.9),.14);',
+    '  return mix(color,mix(coated,vec3(.96,.98,1.),.32*glint),coverage);}',
     'void main(){',
     '  cH=cos(uLook);sH=sin(uLook);cT=cos(uLook*.22);sT=sin(uLook*.22);',
     '  vec2 uvA=(gl_FragCoord.xy*2.-uRes)/uRes.y;',
@@ -211,7 +233,7 @@
     '  float t=2.1,minD=1e3,d=1.;',
     '  float mat=0.;',
     '  for(int i=0;i<76;i++){vec3 pp=RO+rd*t;d=sdBody(pp);float g=glAt(pp);mat=0.;if(g<d){d=g;mat=1.;}minD=min(minD,d);if(d<.0016||t>6.5)break;t+=d;}',
-    '  if(d<.0016&&mat>.5){col=shadeG(nGl(RO+rd*t),rd);}else if(d<.0016){',
+    '  if(d<.0016&&mat>.5){col=shadeFrame(RO+rd*t,rd);}else if(d<.0016){',
     '    vec3 p=RO+rd*t;vec3 n=nBody(p);',
     '    float ndv=max(dot(n,-rd),0.);',
     '    float F=.045+.955*pow(1.-ndv,3.4);',
@@ -230,9 +252,8 @@
     '    if(hitB){',
     '      vec3 h=toHead(x);vec3 nb=nBrain(h);',
     '      float dif=clamp(dot(nb,normalize(vec3(-.45,.55,.7))),0.,1.);',
-    '      float cav=1.;',
     '      vec3 bc=mix(vec3(.90,.52,.66),vec3(1.,.76,.84),dif*.75+.25);',
-    '      bc*=mix(.90,1.,cav);',
+    '      bc*=mix(.90,1.,folds(h));',
     '      bc*=1.+uPulse*.3;',
     '      vec3 rh=toHead(x+rr)-h;',
     '      float al=smoothstep(.0,.6,dot(nb,-rh))*.58;',
@@ -250,7 +271,7 @@
     '        float t2=.05,d3=1.,m3=0.;vec3 x2=x;',
     '        for(int j=0;j<28;j++){x2=x+d2*t2;d3=sdBody(x2);float g=glAt(x2);m3=0.;if(g<d3){d3=g;m3=1.;}if(d3<.003||t2>2.5)break;t2+=d3;}',
     '        if(d3<.003){',
-    '          if(m3>.5){inner=shadeG(nGl(x2),d2);}',
+    '          if(m3>.5){inner=shadeFrame(x2,d2);}',
     '          else{vec3 n3=nBody(x2);float f3=.05+.95*pow(1.-max(dot(n3,-d2),0.),3.4);inner=mix(bg(uvA)*vec3(.76,.86,.97),env(reflect(d2,n3)),f3);}',
     '        }',
     '      }',
@@ -268,6 +289,7 @@
     '  }else{',
     '    col=mix(col,vec3(.80,.84,1.),smoothstep(.014,0.,minD)*.55);',
     '  }',
+    '  col=coatLenses(col,rd,d<.0016?t:6.5);',
     '  col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;',
     '  gl_FragColor=vec4(col,1.);',
     '}'
@@ -335,7 +357,7 @@
 
     /* ---------- pointer / touch: the head looks toward it ---------- */
     /* ---------- glasses: where they are on screen, and the push-up gesture ---------- */
-    var GEST = 2.1;                                   // seconds for the whole hand gesture
+    var gestureDurationSeconds = 1.25;
     function glassesAt() {                            // screen position + size of the glasses
       var s = fig.slide, lx = 0, ly = -0.05 * s + 0.55, lz = 0.47 + 0.022 * s + 0.02;
       var cp = Math.cos(fig.pitch), sp = Math.sin(fig.pitch), cy = Math.cos(fig.yaw), sy = Math.sin(fig.yaw);
@@ -353,9 +375,15 @@
     function pushGlasses(now) {
       fig.taps = (now - fig.lastTap < TAPWIN) ? fig.taps + 1 : 1; fig.lastTap = now;
       var mode = fig.taps >= 3 ? 'mid' : 'side';      // 3+ taps in a row: middle finger on the bridge
-      if (fig.g < 0) startGesture(mode); else if (mode === 'mid') fig.queue = mode;
+      if (fig.gestureElapsedSeconds < 0) startGesture(mode); else if (mode === 'mid') fig.queue = mode;
     }
-    function startGesture(mode) { fig.g = 0; fig.mode = mode; fig.s0 = fig.slide; fig.s1 = Math.max(fig.slide, 0.6); fig.queue = null; }
+    function startGesture(mode) {
+      fig.gestureElapsedSeconds = 0;
+      fig.mode = mode;
+      fig.initialSlide = fig.slide;
+      fig.contactSlide = Math.max(fig.slide, 0.6);
+      fig.queue = null;
+    }
     function ease(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
     function add(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
     function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -481,7 +509,7 @@
     }
 
     function aim(cx, cy) {
-      if (dead || !visible || document.hidden || fig.g >= 0) return;
+      if (dead || !visible || document.hidden || fig.gestureElapsedSeconds >= 0) return;
       var r = stage.getBoundingClientRect();
       var hx = r.left + r.width / 2 + shift * r.height / 2;
       var hy = r.top + r.height * (1 - 0.304 * zoom) / 2;
@@ -541,7 +569,7 @@
       if (dead || !visible || document.hidden) { stop(); return; }
       // 30 fps while interacting, 15 fps for the subtle idle pose. A 120/144 Hz
       // desktop should not submit more shader work than a 60 Hz display.
-      var idle = !deck.open && deck.t <= 0 && fig.g < 0 && now - fig.last > 3000;
+      var idle = !deck.open && deck.t <= 0 && fig.gestureElapsedSeconds < 0 && now - fig.last > 3000;
       var interval = 1000 / (idle ? 15 : 30);
       var elapsed = prev === null ? interval : now - prev;
       if (elapsed < interval - 0.5) { raf = requestAnimationFrame(frame); return; }
@@ -555,23 +583,44 @@
       }
       // glasses slip down slowly; the gesture pushes them back up
       var hand = 0;
-      if (fig.g >= 0) {
-        fig.g += dt; var u = fig.g / GEST;
-        if (u < 0.38) { hand = ease(u / 0.38); fig.slide = fig.s0 + (fig.s1 - fig.s0) * hand; }
-        else if (u < 0.58) { hand = 1; fig.slide = fig.s1 * (1 - ease((u - 0.38) / 0.2)); }
-        else if (u < 0.68) { hand = 1; fig.slide = 0; }
-        else hand = 1 - ease((u - 0.68) / 0.32);
-        if (u < 0.75) { fig.ty = 0; fig.tp = -0.03; fig.last = now; }
-        if (u >= 1) { fig.g = -1; hand = 0; if (fig.queue) startGesture(fig.queue); }
+      if (fig.gestureElapsedSeconds >= 0) {
+        fig.gestureElapsedSeconds += dt;
+        var progress = fig.gestureElapsedSeconds / gestureDurationSeconds;
+        if (progress < 0.34) {
+          hand = ease(progress / 0.34);
+          fig.slide = fig.initialSlide + (fig.contactSlide - fig.initialSlide) * hand;
+        } else if (progress < 0.56) {
+          hand = 1;
+          fig.slide = fig.contactSlide * (1 - ease((progress - 0.34) / 0.22));
+        } else if (progress < 0.68) {
+          hand = 1;
+          var settleProgress = (progress - 0.56) / 0.12;
+          fig.slide = reduce ? 0 : -0.10 * Math.sin(settleProgress * Math.PI);
+        } else {
+          fig.slide = 0;
+          hand = 1 - ease((progress - 0.68) / 0.32);
+        }
+        if (progress < 0.75) {
+          fig.ty = 0;
+          fig.tp = -0.03;
+          fig.last = now;
+        }
+        if (progress >= 1) {
+          fig.gestureElapsedSeconds = -1;
+          if (fig.queue) startGesture(fig.queue);
+        }
       } else if (fig.slide < 1) fig.slide = Math.min(1, fig.slide + dt / 18);
       var pose = armPose(hand, fig.mode, fig.slide);
       gl.uniform1f(U.uHand, hand); gl.uniform1f(U.uSlide, fig.slide);
       gl.uniform3fv(U.uE, pose.E); gl.uniform3fv(U.uW, pose.W); gl.uniform3fv(U.uHc, pose.C); gl.uniform3fv(U['uH[0]'], handBuf);
       gl.uniform3fv(U.uAccent, accent);
       // spring toward target (slight overshoot feels alive)
-      var k = 46, damp = 10.5;
-      fig.vy += ((fig.ty - fig.yaw) * k - fig.vy * damp) * dt; fig.yaw += fig.vy * dt;
-      fig.vp += ((fig.tp - fig.pitch) * k - fig.vp * damp) * dt; fig.pitch += fig.vp * dt;
+      var stiffness = 92;
+      var damping = 15;
+      fig.vy += ((fig.ty - fig.yaw) * stiffness - fig.vy * damping) * dt;
+      fig.yaw += fig.vy * dt;
+      fig.vp += ((fig.tp - fig.pitch) * stiffness - fig.vp * damping) * dt;
+      fig.pitch += fig.vp * dt;
       fig.pulse *= Math.exp(-dt * 2.2);
 
       updateCards(dt);
@@ -599,7 +648,7 @@
       close: function () { deck.open = false; },
       isOpen: function () { return deck.open; },
       setCards: setCards,
-      pushGlasses: function (mode) { if (fig.g < 0) startGesture(mode === 'middle' ? 'mid' : 'side'); },
+      pushGlasses: function (mode) { if (fig.gestureElapsedSeconds < 0) startGesture(mode === 'middle' ? 'mid' : 'side'); },
       nod: nod,
       pulse: function () { fig.pulse = 1; },
       destroy: function () {

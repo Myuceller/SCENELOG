@@ -46,6 +46,13 @@ const FriendsTab = dynamic(() => import("@/components/social/friends-tab").then(
 const UserProfileDialog = dynamic(() => import("@/components/social/user-profile-dialog").then(module => module.UserProfileDialog), { loading: () => <LoadingIndicator /> });
 
 const sampleMovies = sampleCatalog.map(normalizeMovie);
+const WATCHED_MOVIES_PER_PAGE = 15;
+const discoveryFilters = [
+  { id: "all", label: "전체 영화" },
+  { id: "watched", label: "내가 본 영화" },
+  { id: "watchlist", label: "보고 싶은 영화" },
+] as const;
+type DiscoveryFilter = (typeof discoveryFilters)[number]["id"];
 
 type WorkspaceStore = {
   state: SceneState | null;
@@ -128,7 +135,9 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
     setLoginPrompt("workspace"); return true;
   };
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<DiscoveryFilter>("all");
+  const [watchedPage, setWatchedPage] = useState(1);
+  const firstWatchedPosterRef = useRef<HTMLButtonElement>(null);
   const [toast, setToast] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<{ movie: Movie; entry?: FilmLog; date?: string } | null>(null);
@@ -188,23 +197,61 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
   const liveMovies = useMemo(() => catalog.result?.status === "success" ? catalog.result.data.data.map(normalizeMovie) : [], [catalog.result]);
   const pickerMovies = useMemo(() => pickerCatalog.result?.status === "success" ? pickerCatalog.result.data.data.map(normalizeMovie) : [], [pickerCatalog.result]);
   const movies = useMemo(() => mergeMovieCatalog(sampleMovies, state?.catalog ?? [], liveMovies, pickerMovies), [state?.catalog, liveMovies, pickerMovies]);
+  const accountId = state?.userId;
+  const logs = state?.logs;
+  const savedMovies = state?.watchlist;
+  const myLogs = useMemo(() => getLatestLogsByMovie(logs ?? [], accountId ?? ""), [logs, accountId]);
+  const latestLogByMovieId = useMemo(() => new Map(myLogs.map(log => [log.movieId, log])), [myLogs]);
+  const watchlistIds = useMemo(() => new Set(
+    savedMovies?.filter(saved => saved.userId === accountId).map(saved => saved.movieId),
+  ), [savedMovies, accountId]);
+  const films = useMemo(() => {
+    if (view !== "discover") return [];
+    if (filter === "all" && libraryMode === "tmdb") return liveMovies;
+    const searchTerm = query.trim().toLowerCase();
+    const candidates = filter === "all" ? sampleMovies : movies;
+    return candidates.filter(movie => {
+      if (filter === "watched" && !latestLogByMovieId.has(movie.id)) return false;
+      if (filter === "watchlist" && !watchlistIds.has(movie.id)) return false;
+      return !searchTerm || `${movie.title} ${movie.originalTitle} ${movie.director ?? ""}`.toLowerCase().includes(searchTerm);
+    });
+  }, [view, filter, libraryMode, liveMovies, movies, query, latestLogByMovieId, watchlistIds]);
   if (!state) return <div className={styles.app}>
     <WorkspaceHeader user={user} profile={profile} incomingRequests={incomingRequests} accountLoading={(!state && !error) || profileLoading} view={view} navigate={navigate} />
     {error
       ? <main id="main" className={styles.loading}><p role="alert">{error}</p><button className={styles.blackButton} onClick={reload}>다시 불러오기</button></main>
       : <WorkspaceSkeleton view={view} />}
   </div>;
-  const candidates = filter !== "all" ? movies : libraryMode === "sample" ? sampleMovies : liveMovies;
   const pickerFilms = libraryMode === "sample" ? sampleMovies.filter(m =>     (m.title + " " + m.originalTitle + " " + (m.director ?? "")).toLowerCase().includes(pickerQuery.toLowerCase())) : pickerMovies;
-  const myLogs = getLatestLogsByMovie(state.logs, state.userId);
   const allMyLogs = state.logs.filter(l => l.userId === state.userId);
   const rated = myLogs.filter(l => l.rating !== null);
-  const watchlist = state.watchlist.filter(w => w.userId === state.userId);
   const myRecommendations = state.recommendations.filter(r => r.to.includes(state.userId));
-  const films = candidates.filter(m => ((libraryMode === "tmdb" && filter === "all") || `${m.title} ${m.originalTitle} ${m.director ?? ""}`.toLowerCase().includes(query.toLowerCase())) && (filter === "all" || (filter === "watched" ? myLogs.some(l => l.movieId === m.id) : watchlist.some(w => w.movieId === m.id))));
+  const watchedPageCount = Math.max(1, Math.ceil(films.length / WATCHED_MOVIES_PER_PAGE));
+  const currentWatchedPage = Math.min(watchedPage, watchedPageCount);
+  const firstFilmIndex = filter === "watched" ? (currentWatchedPage - 1) * WATCHED_MOVIES_PER_PAGE : 0;
+  const visibleFilms = filter === "watched" ? films.slice(firstFilmIndex, firstFilmIndex + WATCHED_MOVIES_PER_PAGE) : films;
+
+  function changeSearchQuery(value: string) {
+    setQuery(value);
+    setPage(1);
+    setWatchedPage(1);
+  }
+  function changeDiscoveryFilter(nextFilter: DiscoveryFilter) {
+    if (nextFilter === filter) return;
+    setFilter(nextFilter);
+    setWatchedPage(1);
+  }
+  function changeWatchedPage(nextPage: number) {
+    setWatchedPage(nextPage);
+    requestAnimationFrame(() => {
+      const poster = firstWatchedPosterRef.current;
+      poster?.focus({ preventScroll: true });
+      poster?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
+  }
   async function openMovie(movie: Movie, entry?: FilmLog, isNewRecord = false, initialDate?: string) {
     detailRequest.current?.abort();
-    const selectedEntry = isNewRecord ? undefined : entry ?? myLogs.find(filmLog => filmLog.movieId === movie.id);
+    const selectedEntry = isNewRecord ? undefined : entry ?? latestLogByMovieId.get(movie.id);
     setSelectedRecord({ movie, entry: selectedEntry, date: initialDate });
 
     if (movie.source !== "tmdb" || movie.detailLoaded) return;
@@ -236,7 +283,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
   }
   async function toggleWatchlist(movieId: string, onlyAdd = false) {
     if (requireLogin()) return;
-    const exists = watchlist.some(w => w.movieId === movieId);
+    const exists = watchlistIds.has(movieId);
     if (onlyAdd && exists) return;
     const movie = selectedRecord?.movie.id === movieId ? selectedRecord.movie : movies.find(item => item.id === movieId);
     if (!movie) return;
@@ -256,7 +303,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
   function shiftMonth(offset: number) { const [year, m] = month.split("-").map(Number); const d = new Date(year, m - 1 + offset, 1); setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); }
   const sortedLogs = sortLogs(myLogs, "rating");
   const monthLogs = allMyLogs.filter(l => l.watchedOn.startsWith(month));
-  const themeItems = getPrintItems(movies, myLogs, theme, "rating");
+  const themeItems = view === "themes" ? getPrintItems(movies, myLogs, theme, "rating") : [];
   const selectedDayLogs = allMyLogs.filter(l => l.watchedOn === selectedDay);
   const year = Number(month.slice(0, 4)); const monthNumber = Number(month.slice(5, 7));
 
@@ -270,10 +317,62 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
       <div className={styles.viewPane} data-dir={pane.dir} key={view}>
       {view === "discover" && <>
         <TasteHero key={state.userId} isGuest={!user} movies={movies} logs={state.logs} user={state.userId} onRecord={() => chooseFilm()} onOpenMovie={movie => openMovie(movie)} onDiary={() => navigate("diary")} />
-        <div className={styles.archiveStrip}><span className={styles.stripTitle}><span className={styles.liveDot} />{accountName}’s ARCHIVE</span><span><strong>{myLogs.length.toString().padStart(2, "0")}</strong>기록한 영화</span><span><strong>{rated.length ? (rated.reduce((a, l) => a + (l.rating ?? 0), 0) / rated.length).toFixed(1) : "—"}</strong>나의 평균 별점</span><span><strong>{watchlist.length.toString().padStart(2, "0")}</strong>보고 싶은 영화</span><button onClick={() => navigate("friends")}><Users size={19} strokeWidth={1.9} aria-hidden="true" />친구의 추천 <b>{myRecommendations.length}</b><ArrowRight size={17} /></button></div>
-        <section className={styles.discoverSection} aria-labelledby="discover-title"><div className={styles.sectionHeading}><div><span className={styles.eyebrow}>01 / FIND YOUR NEXT SCENE</span><h2 id="discover-title">다음 장면을 골라볼까요?<span>({filter === "all" && libraryMode === "tmdb" && catalog.result?.status === "success" ? catalog.result.data.pagination.totalResults.toLocaleString("ko-KR") : films.length.toString().padStart(2, "0")})</span></h2></div><label className={styles.search}><Search size={18} /><input aria-label="영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목, 감독 검색"} maxLength={100} value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} />{query && <button aria-label="검색 지우기" onClick={() => setQuery("")}>×</button>}</label></div>{libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}<div className={styles.filterBar}><div className={styles.chips}>{[["all", "전체 영화"], ["watched", "내가 본 영화"], ["watchlist", "보고 싶은 영화"]].map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? styles.selectedChip : ""} onClick={() => setFilter(id)}>{label}{id !== "all" && <i>{id === "watched" ? myLogs.length : watchlist.length}</i>}</button>)}</div><span>CURATED LIBRARY <SlidersHorizontal size={14} /></span></div>
-          {libraryMode === "tmdb" && filter === "all" && <CatalogFeedback result={catalog.result} onRetry={catalog.retry} onDemo={() => changeLibrary("sample")} />}<div className={styles.movieGrid}>{films.map((movie, i) => { const log = myLogs.find(l => l.movieId === movie.id); const saved = watchlist.some(w => w.movieId === movie.id); return <article className={styles.movieCard} key={movie.id}><button className={styles.posterButton} onClick={() => openMovie(movie)} aria-label={`${movie.title} 기록 열기`}><Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={movie.poster} alt={`${movie.title} 포스터`} /><span className={styles.posterNumber}>{String(i + 1).padStart(2, "0")}</span><span className={styles.posterHover}>VIEW THE SCENE <ArrowUpRight size={19} /></span>{log && <span className={styles.watchedLabel}>기록함{log.rating !== null && <b>★ {log.rating.toFixed(1)}</b>}</span>}</button><div className={styles.movieTitle}><button onClick={() => openMovie(movie)}>{movie.title}</button><button className={styles.bookmark} aria-label={`${movie.title} ${saved ? "관심 목록에서 제거" : "관심 목록에 추가"}`} aria-pressed={saved} onClick={() => toggleWatchlist(movie.id)}><Bookmark size={17} fill={saved ? "currentColor" : "none"} /></button></div><p>{movie.year ?? "개봉일 미정"}<span>·</span>{movie.director ?? movie.genres.join(" / ")}</p></article>; })}</div>
-          {films.length === 0 && (filter !== "all" || libraryMode === "sample" || catalog.result?.status === "success") && <Empty title="찾는 영화가 없어요">다른 영화 제목으로 검색해 보세요.</Empty>}{libraryMode === "tmdb" && filter === "all" && <CatalogPagination result={catalog.result} page={page} onChange={setPage} />}
+        <div className={styles.archiveStrip}><span className={styles.stripTitle}><span className={styles.liveDot} />{accountName}’s ARCHIVE</span><span><strong>{myLogs.length.toString().padStart(2, "0")}</strong>기록한 영화</span><span><strong>{rated.length ? (rated.reduce((a, l) => a + (l.rating ?? 0), 0) / rated.length).toFixed(1) : "—"}</strong>나의 평균 별점</span><span><strong>{watchlistIds.size.toString().padStart(2, "0")}</strong>보고 싶은 영화</span><button onClick={() => navigate("friends")}><Users size={19} strokeWidth={1.9} aria-hidden="true" />친구의 추천 <b>{myRecommendations.length}</b><ArrowRight size={17} /></button></div>
+        <section className={styles.discoverSection} aria-labelledby="discover-title">
+          <div className={styles.sectionHeading}>
+            <div>
+              <span className={styles.eyebrow}>01 / FIND YOUR NEXT SCENE</span>
+              <h2 id="discover-title">다음 장면을 골라볼까요?<span>({filter === "all" && libraryMode === "tmdb" && catalog.result?.status === "success"
+                ? catalog.result.data.pagination.totalResults.toLocaleString("ko-KR")
+                : films.length.toString().padStart(2, "0")})</span></h2>
+            </div>
+            <label className={styles.search}>
+              <Search size={18} />
+              <input aria-label="영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목, 감독 검색"}
+                maxLength={100} value={query} onChange={event => changeSearchQuery(event.target.value)} />
+              {query && <button aria-label="검색 지우기" onClick={() => changeSearchQuery("")}>×</button>}
+            </label>
+          </div>
+          {libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}
+          <div className={styles.filterBar}>
+            <div className={styles.chips}>
+              {discoveryFilters.map(({ id, label }) => (
+                <button key={id} aria-pressed={filter === id} className={filter === id ? styles.selectedChip : ""} onClick={() => changeDiscoveryFilter(id)}>
+                  {label}{id !== "all" && <i>{id === "watched" ? myLogs.length : watchlistIds.size}</i>}
+                </button>
+              ))}
+            </div>
+            <span>CURATED LIBRARY <SlidersHorizontal size={14} /></span>
+          </div>
+          {libraryMode === "tmdb" && filter === "all" && <CatalogFeedback result={catalog.result} onRetry={catalog.retry} onDemo={() => changeLibrary("sample")} />}
+          <div className={styles.movieGrid}>
+            {visibleFilms.map((movie, index) => {
+              const log = latestLogByMovieId.get(movie.id);
+              const saved = watchlistIds.has(movie.id);
+              return (
+                <article className={styles.movieCard} key={movie.id}>
+                  <button className={styles.posterButton} ref={filter === "watched" && index === 0 ? firstWatchedPosterRef : undefined}
+                    onClick={() => openMovie(movie)} aria-label={`${movie.title} 기록 열기`}>
+                    <Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={movie.poster} alt={`${movie.title} 포스터`} />
+                    <span className={styles.posterNumber}>{String(firstFilmIndex + index + 1).padStart(2, "0")}</span>
+                    <span className={styles.posterHover}>VIEW THE SCENE <ArrowUpRight size={19} /></span>
+                    {log && <span className={styles.watchedLabel}>기록함{log.rating !== null && <b>★ {log.rating.toFixed(1)}</b>}</span>}
+                  </button>
+                  <div className={styles.movieTitle}>
+                    <button onClick={() => openMovie(movie)}>{movie.title}</button>
+                    <button className={styles.bookmark} aria-label={`${movie.title} ${saved ? "관심 목록에서 제거" : "관심 목록에 추가"}`}
+                      aria-pressed={saved} onClick={() => toggleWatchlist(movie.id)}>
+                      <Bookmark size={17} fill={saved ? "currentColor" : "none"} />
+                    </button>
+                  </div>
+                  <p>{movie.year ?? "개봉일 미정"}<span>·</span>{movie.director ?? movie.genres.join(" / ")}</p>
+                </article>
+              );
+            })}
+          </div>
+          {films.length === 0 && (filter !== "all" || libraryMode === "sample" || catalog.result?.status === "success") && <Empty title="찾는 영화가 없어요">다른 영화 제목으로 검색해 보세요.</Empty>}
+          {filter === "watched" && <CatalogPagination label="내가 본 영화 페이지" totalPages={watchedPageCount} page={currentWatchedPage} onChange={changeWatchedPage} />}
+          {libraryMode === "tmdb" && filter === "all" && <CatalogPagination totalPages={catalog.result?.status === "success" ? catalog.result.data.pagination.totalPages : 0} page={page} onChange={setPage} />}
         </section>
         <HomeFeatures movies={movies} logs={state.logs} user={state.userId} onDiary={() => navigate("diary")} onPrint={() => navigate("print")} />
       </>}
@@ -297,7 +396,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
     </main>
     <footer className={styles.footer}><div><strong>SceneLog<span>®</span></strong><p>COLLECT SCENES.<span className={styles.sentenceGap} /> KEEP YOUR POINT OF VIEW.</p></div><div><span>YOUR PERSONAL FILM ARCHIVE</span><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></div><button className={styles.textButton} onClick={async () => { if (requireLogin()) return; try { notify("사진을 포함한 기록 백업을 만들고 있어요."); const { journalPhotoBackup } = await import("@/lib/journal-assets"); const journals = { [state.userId]: readAccountJournals(localStorage, state.userId) }; const ids = Object.values(journals).flatMap(books => Object.values(books ?? {}).flatMap(book => book.pages.flatMap(page => page.items.flatMap(item => item.assetId ? [item.assetId] : [])))); const journalAssets = await journalPhotoBackup(ids); const blob = new Blob([JSON.stringify({ ...state, journals, journalAssets }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "scenelog-backup.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("사진까지 포함한 기록 백업을 저장했어요."); } catch { notify("사진 백업을 읽지 못했어요. 이 브라우저의 저장 공간을 확인해 주세요."); } }}>기록 백업 ↗</button></footer>
     {toast && <div className={styles.toast} role="status"><Check size={17} />{toast}</div>}
-    {picker && <Modal title="어떤 영화를 봤나요?" onClose={() => setPicker(false)}>{libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}<label className={styles.search}><Search size={18} /><input autoFocus aria-label="기록할 영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목 또는 감독"} maxLength={100} value={pickerQuery} onChange={e => { setPickerQuery(e.target.value); setPickerPage(1); }} /></label>{libraryMode === "tmdb" && <CatalogFeedback result={pickerCatalog.result} onRetry={pickerCatalog.retry} onDemo={() => changeLibrary("sample")} />}<div className={styles.pickerList}>{pickerFilms.map(m => <button key={m.id} onClick={() => { setPicker(false); openMovie(m, undefined, true, pickerDate); }}><Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={m.poster} alt="" /><span><strong>{m.title}</strong><small>{m.year ?? "개봉일 미정"} · {m.director}</small></span><Plus size={19} /></button>)}</div>{libraryMode === "tmdb" && <CatalogPagination result={pickerCatalog.result} page={pickerPage} onChange={setPickerPage} />}{pickerFilms.length === 0 && (libraryMode === "sample" || pickerCatalog.result?.status === "success") && <p className={styles.helper}>찾는 영화가 없어요. 다른 제목을 입력해 주세요.</p>}</Modal>}
+    {picker && <Modal title="어떤 영화를 봤나요?" onClose={() => setPicker(false)}>{libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}<label className={styles.search}><Search size={18} /><input autoFocus aria-label="기록할 영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목 또는 감독"} maxLength={100} value={pickerQuery} onChange={e => { setPickerQuery(e.target.value); setPickerPage(1); }} /></label>{libraryMode === "tmdb" && <CatalogFeedback result={pickerCatalog.result} onRetry={pickerCatalog.retry} onDemo={() => changeLibrary("sample")} />}<div className={styles.pickerList}>{pickerFilms.map(m => <button key={m.id} onClick={() => { setPicker(false); openMovie(m, undefined, true, pickerDate); }}><Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={m.poster} alt="" /><span><strong>{m.title}</strong><small>{m.year ?? "개봉일 미정"} · {m.director}</small></span><Plus size={19} /></button>)}</div>{libraryMode === "tmdb" && <CatalogPagination totalPages={pickerCatalog.result?.status === "success" ? pickerCatalog.result.data.pagination.totalPages : 0} page={pickerPage} onChange={setPickerPage} />}{pickerFilms.length === 0 && (libraryMode === "sample" || pickerCatalog.result?.status === "success") && <p className={styles.helper}>찾는 영화가 없어요. 다른 제목을 입력해 주세요.</p>}</Modal>}
     {selectedRecord && loginPrompt !== "record-link" && (
       <RecordDialog
         key={`${selectedRecord.movie.id}-${selectedRecord.entry?.id ?? "new"}`}

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { Film, Star, UserRound } from "lucide-react";
 import { Modal } from "@/components/scenelog/ui";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 import { normalizeMovie, type ArchiveMovie } from "@/lib/archive-movies";
 import type { PersonDetail } from "@/types/person";
 import type { PersonSearchResult } from "@/types/search";
@@ -44,7 +45,7 @@ export function PersonDialog({ person, onClose, onMovie }: {
       <div><h3>{detail?.name ?? person.name}</h3>{person.originalName !== (detail?.name ?? person.name) && <p>{person.originalName}</p>}<p>{person.department}</p></div>
     </div>
     <div className={styles.heading}><h3>출연 영화{detail && <span>{detail.movies.length}편</span>}</h3><span>최신 개봉순</span></div>
-    {!current && <p className={styles.status} role="status">출연작을 불러오는 중…</p>}
+    {!current && <ContentSkeleton variant="posters" label="출연작을 불러오는 중"/>}
     {current?.error && <div className={styles.status} role="alert"><p>{current.error}</p><button type="button" className={styles.more} onClick={() => setRetry(value => value + 1)}>다시 시도</button></div>}
     {detail && <>
       {!detail.movies.length && <p className={styles.status}>등록된 출연 영화가 없어요.</p>}

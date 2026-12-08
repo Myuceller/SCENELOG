@@ -5,11 +5,12 @@ import { requestSocial } from "@/lib/api/social";
 import { publishProfile } from "@/lib/api/profile";
 import type { CollectionVisibility, OwnProfile } from "@/types/social";
 import { AvatarEditor } from "./avatar-editor";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 import styles from "./social-settings.module.css";
 
 export function SocialSettings({ profile, error, loading, onRetry, children }: { profile?: OwnProfile; error?: string; loading: boolean; onRetry: () => void; children?: ReactNode }) {
   return <>
-    {loading && <p role="status">불러오는 중…</p>}
+    {loading && <ContentSkeleton variant="settings" label="프로필 설정을 불러오는 중"/>}
     {error && <p role="alert" className={styles.error}>{error} <button type="button" onClick={onRetry}>다시 시도</button></p>}
     {profile && <AvatarEditor key={`avatar-${profile.id}`} profile={profile} />}
     {children}

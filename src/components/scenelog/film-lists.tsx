@@ -6,6 +6,7 @@ import { Modal } from './ui';
 import { WindowedList } from './windowed-list';
 import { ListCover, ListFilms } from './film-list-gallery';
 import { ListLoading } from './list-loading';
+import { ContentSkeleton } from '@/components/ui/content-skeleton';
 import { useMovies } from '@/hooks/use-movies';
 import { normalizeMovie, type ArchiveMovie } from '@/lib/archive-movies';
 import { requestLists } from '@/lib/api/film-lists';
@@ -35,7 +36,7 @@ export function FilmLists({ userId, watchedMovies, watchedLogs, onOpen }: { user
       <button className={styles.back} onClick={back}>← 내 리스트</button><div className={styles.heading}><h2>{list.title}</h2><span className={styles.badge}>{listVisibilityLabels[list.visibility]}</span></div>{list.description&&<p className={styles.description}>{list.description}</p>}<p className={styles.muted}>{list.items.length}편 · {list.ownerName}</p>
       <div className={styles.toolbar}><button className={styles.primary} onClick={()=>setEditor(list)}><Plus size={16}/> 영화 추가 · 편집</button>{list.visibility!=='private'&&<button onClick={copyLink}><LinkIcon size={16}/> 링크 복사</button>}<button onClick={()=>setConfirmDelete(true)}>리스트 삭제</button></div>
       {message.includes('직접 복사')&&<input readOnly aria-label="공유 주소" value={`${location.origin}/lists/${list.id}`}/>}
-      {list.visibility==='private'&&<p className={styles.muted}>공유하려면 편집에서 친구만 보기 또는 모두 보기로 바꿔주세요.</p>}
+      {list.visibility==='private'&&<p className={styles.muted}>공유하려면 편집에서 친구만 보기 또는 전체 공개로 바꿔주세요.</p>}
       {confirmDelete&&<div className={styles.confirm}><p>〈{list.title}〉 리스트를 삭제할까요? 리스트의 영화와 추천 이유가 삭제됩니다.</p><div className={styles.toolbar}><button disabled={deleting} onClick={remove}>{deleting?'삭제 중…':'삭제하기'}</button><button disabled={deleting} onClick={()=>setConfirmDelete(false)}>취소</button></div></div>}
       <ListFilms list={list} onOpen={onOpen}/>{!list.items.length&&<div className={styles.empty}><h3>첫 영화를 담아보세요.</h3><p>본 영화도, 앞으로 보고 싶은 영화도 좋아요.</p><button onClick={()=>setEditor(list)}>영화 추가</button></div>}
     </>:<>
@@ -104,7 +105,7 @@ function MoviePicker({watchedMovies,watchedLogs,selected,onAdd,onToggle}:{watche
     <div className={styles.resultMeta}><span>{options.length}편</span><button type="button" className={styles.textAction} disabled={!available.length} onClick={()=>onAdd(available)}>{source==='watched'?'전체 담기':'이 페이지 담기'}</button></div>
     <div key={`${source}:${deferredQuery}:${sort}:${page}`} className={styles.results}>
       {source==='search'&&!query.trim()?<p className={styles.pickerMessage}>제목으로 검색해서 영화를 담아보세요.</p>
-      :source==='search'&&(term!==query.trim()||!result)?<p className={styles.pickerMessage} role="status">검색 중…</p>
+      :source==='search'&&(term!==query.trim()||!result)?<ContentSkeleton variant="rows" count={4} label="영화를 검색하는 중"/>
       :source==='search'&&result?.status==='error'?<p className={styles.pickerMessage} role="alert">{result.message} <button type="button" onClick={retry}>다시 검색</button></p>
       :!options.length?<p className={styles.pickerMessage}>영화가 없어요. 다른 제목이나 전체 검색을 이용해 주세요.</p>
       :<WindowedList items={options} itemKey={movieKey} estimate={76} renderItem={renderResult} label="누르면 바로 담기는 영화"/>}

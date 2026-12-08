@@ -12,6 +12,8 @@ import { FriendshipActions } from "./friendship-actions";
 import { UserProfileDialog } from "./user-profile-dialog";
 import { RequestBadge } from "./request-badge";
 import { Pagination, RecordCard } from "./social-cards";
+import { GroupsPanel } from "./groups-panel";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 import styles from "./friends-tab.module.css";
 
 const tabs: { id: SocialTab; label: string }[] = [
@@ -25,6 +27,7 @@ const emptyMessages: Record<SocialTab, string> = {
 
 export function FriendsTab({ userId, onOpenMovie, incomingRequests }: { userId: string; incomingRequests: number; onOpenMovie: (movie: ArchiveMovie) => void }) {
   const [tab, setTab] = useState<SocialTab>("friends");
+  const [showGroups, setShowGroups] = useState(false);
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -32,9 +35,9 @@ export function FriendsTab({ userId, onOpenMovie, incomingRequests }: { userId: 
   const [selected, setSelected] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const listTop = useRef<HTMLDivElement>(null);
-  const list = useSocialResource<SocialList>(userId, new URLSearchParams({ tab, q: query, page: String(page) }).toString(), JSON.stringify([revision, incomingRequests]));
+  const list = useSocialResource<SocialList>(userId, showGroups ? null : new URLSearchParams({ tab, q: query, page: String(page) }).toString(), JSON.stringify([revision, incomingRequests]));
 
-  function switchTab(next: SocialTab) { setTab(next); setPage(1); setQuery(""); setDraft(""); }
+  function switchTab(next: SocialTab) { setShowGroups(false); setTab(next); setPage(1); setQuery(""); setDraft(""); }
   function search(event: FormEvent) {
     event.preventDefault();
     if (!draft.trim()) { input.current?.focus(); return; }
@@ -43,15 +46,16 @@ export function FriendsTab({ userId, onOpenMovie, incomingRequests }: { userId: 
 
   return <section className={styles.page} aria-labelledby="friends-heading">
     <div className={styles.heading}><div><span className={styles.eyebrow}>05 / FRIENDS & FILMS</span><h1 id="friends-heading">친구들의 <em>장면.</em></h1></div><Link href="/settings" className={styles.settings}><Settings size={17} aria-hidden="true" />프로필 설정</Link></div>
+    <div className={styles.navigation}><div className={styles.tabs} role="group" aria-label="친구와 그룹 메뉴">{tabs.map(item => <button type="button" key={item.id} aria-label={item.id === "incoming" && incomingRequests > 0 ? `받은 요청 ${incomingRequests}개` : item.label} aria-pressed={!showGroups && tab === item.id} onClick={() => switchTab(item.id)}>{item.label}{item.id === "incoming" && <RequestBadge count={incomingRequests} />}</button>)}<button type="button" aria-pressed={showGroups} onClick={()=>setShowGroups(true)}>내 그룹</button></div></div>
+    {showGroups?<GroupsPanel userId={userId} onMovie={onOpenMovie}/>:<>
     <div className={styles.toolbar}>
-      <div className={styles.tabs} role="group" aria-label="친구 목록">{tabs.map(item => <button type="button" key={item.id} aria-label={item.id === "incoming" && incomingRequests > 0 ? `받은 요청 ${incomingRequests}개` : item.label} aria-pressed={tab === item.id} onClick={() => switchTab(item.id)}>{item.label}{item.id === "incoming" && <RequestBadge count={incomingRequests} />}</button>)}</div>
       <form className={styles.search} role="search" onSubmit={search}><Search size={18} aria-hidden="true" /><input ref={input} aria-label="공개 닉네임 검색" placeholder="닉네임으로 친구 찾기" maxLength={60} value={draft} onChange={event => setDraft(event.target.value)} /><button type="submit">검색</button></form>
       <button type="button" className={styles.refresh} onClick={() => publishSocialUpdate(userId)}>새로고침</button>
     </div>
     <div ref={listTop} className={styles.results} tabIndex={-1}>
       {tab === "discover" && <h2 className={styles.searchHeading}>‘{query}’ 검색 결과</h2>}
       {list.error && <div className={styles.error} role="alert">{list.error} <button type="button" onClick={() => setRevision(value => value + 1)}>다시 시도</button></div>}
-      {list.loading && <p className={styles.empty} role="status">불러오는 중…</p>}
+      {list.loading && <ContentSkeleton variant={tab === "feed" ? "records" : "people"} label="친구 정보를 불러오는 중"/>}
       {list.data && <>
         {tab === "feed" ? <div className={styles.recordGrid}>{list.data.records.map(record => <RecordCard key={`${record.userId}:${record.id}`} record={record} onProfile={() => setSelected(record.userId)} onMovie={() => onOpenMovie(record.movie)} />)}</div>
           : <div className={styles.people}>{list.data.users.map(person => <article className={styles.person} key={person.id}>
@@ -66,5 +70,6 @@ export function FriendsTab({ userId, onOpenMovie, incomingRequests }: { userId: 
       </>}
     </div>
     {selected && <UserProfileDialog key={selected} userId={userId} profileId={selected} onClose={() => setSelected(null)} onMovie={onOpenMovie} />}
+    </>}
   </section>;
 }

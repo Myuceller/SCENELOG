@@ -488,8 +488,8 @@
     }
     function setDeckOpen(open) {
       if (deck.open === open) return;
+      cancelPress();
       deck.open = open;
-      deck.angularVelocity = 0;
       if (open) deck.pull = 0;
       kick();
     }
@@ -564,14 +564,30 @@
       stage.style.cursor = onGlasses(e.clientX, e.clientY) ? 'pointer' : '';
     }, { passive: true });
     var press = null;
+    function clearPress() {
+      var previous = press;
+      press = null;
+      if (previous && stage.hasPointerCapture(previous.pointerId)) stage.releasePointerCapture(previous.pointerId);
+    }
+    function cancelPress() {
+      clearPress();
+      deck.angularVelocity = 0;
+      if (deck.pull) kick();
+    }
     on(window, 'pointerdown', function (e) {
+      if (!e.isPrimary || e.button !== 0 || (press && press.pointerId !== e.pointerId)) return;
       if (!stage.contains(e.target) || e.target.closest('button, a, input, textarea, select')) return;
-      press = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0, axis: null, vy: 0, t: performance.now() };
+      press = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0, axis: null, vy: 0, t: performance.now() };
       if (deck.open) deck.angularVelocity = 0;
       else aim(e.clientX, e.clientY);
     }, { passive: true });
     on(window, 'pointermove', function (e) {
-      if (!press || !deck.open) return;
+      if (!press || e.pointerId !== press.pointerId) return;
+      if (e.pointerType !== 'touch' && !(e.buttons & 1)) { cancelPress(); return; }
+      var totalX = e.clientX - press.x;
+      var totalY = e.clientY - press.y;
+      press.moved = Math.max(press.moved, Math.hypot(totalX, totalY));
+      if (!deck.open) return;
       var now = performance.now();
       var dx = e.clientX - press.lx;
       var dy = e.clientY - press.ly;
@@ -580,37 +596,54 @@
       press.t = now;
       press.lx = e.clientX;
       press.ly = e.clientY;
-      press.moved += Math.hypot(dx, dy);
       if (!press.axis && press.moved > 8) {
-        dx = e.clientX - press.x;
-        press.axis = Math.abs(e.clientY - press.y) > Math.abs(dx) ? 'y' : 'x';
+        dx = totalX;
+        press.axis = Math.abs(totalY) > Math.abs(totalX) ? 'y' : 'x';
+        // Capture after the drag threshold so a plain click still targets the card.
+        if (e.pointerType !== 'touch') stage.setPointerCapture(e.pointerId);
       }
       if (press.axis === 'x') {
         var rotationDelta = dx / cardRadius;
         deck.rotation += rotationDelta;
-        var speed = Math.max(-4, Math.min(4, rotationDelta * 1000 / elapsedMs));
-        deck.angularVelocity += (speed - deck.angularVelocity) * (1 - Math.exp(-elapsedMs / 40));
+        if (e.pointerType === 'touch' && !reduce) {
+          var speed = Math.max(-4, Math.min(4, rotationDelta * 1000 / elapsedMs));
+          deck.angularVelocity += (speed - deck.angularVelocity) * (1 - Math.exp(-elapsedMs / 40));
+        }
       }
       kick();
       if (press.axis === 'y') deck.pull = Math.max(0, e.clientY - press.y);                            // downward: cards follow the finger
     }, { passive: true });
     on(window, 'pointerup', function (e) {
-      var p = press; press = null;
-      if (!p) return;
-      if (p.axis) {
-        if (reduce || performance.now() - p.t > 80) deck.angularVelocity = 0;
+      if (!press || e.pointerId !== press.pointerId) return;
+      if (e.button !== 0) { cancelPress(); return; }
+      var endedPress = press;
+      clearPress();
+      if (endedPress.axis) {
+        if (reduce || performance.now() - endedPress.t > 80) deck.angularVelocity = 0;
         kick();
       }
-      if (p.axis === 'y' && deck.open && (deck.pull > 90 || (p.vy > 0.8 && deck.pull > 30))) { setDeckOpen(false); return; }   // pulled down far or fast: fling the cards away
-      if (p.moved > 8) return;                                                             // that was a drag, not a tap
-      var ce = deck.open && e.target.closest ? e.target.closest('.gf-card') : null;
-      if (ce) { if (opts.onCardClick) opts.onCardClick(deck.els.indexOf(ce)); return; }       // tap a card
+      if (endedPress.axis === 'y' && deck.open && (deck.pull > 90 || (endedPress.vy > 0.8 && deck.pull > 30))) {
+        setDeckOpen(false);
+        return;
+      }
+      var releaseDistance = Math.hypot(e.clientX - endedPress.x, e.clientY - endedPress.y);
+      if (endedPress.moved > 8 || releaseDistance > 8 || !stage.contains(e.target)) return;
+      var tappedCard = deck.open && e.target.closest('.gf-card');
+      if (tappedCard) {
+        if (opts.onCardClick) opts.onCardClick(deck.els.indexOf(tappedCard));
+        return;
+      }
       if (deck.open) return;
       if (onGlasses(e.clientX, e.clientY)) { pushGlasses(performance.now()); return; }     // tap the glasses: the hand pushes them up
       if (onHead(e.clientX, e.clientY)) setDeckOpen(true);
       pulse();
     }, { passive: true });
-    on(window, 'pointercancel', function () { press = null; deck.angularVelocity = 0; if (deck.pull) kick(); }, { passive: true });
+    function cancelMatchingPress(e) {
+      if (press && e.pointerId === press.pointerId) cancelPress();
+    }
+    on(window, 'pointercancel', cancelMatchingPress, { passive: true });
+    on(stage, 'lostpointercapture', cancelMatchingPress, { passive: true });
+    on(window, 'blur', cancelPress);
     on(window, 'keydown', function (e) { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setDeckOpen(false); });
 
     /* ---------- loop ---------- */
@@ -629,7 +662,10 @@
       lastDrawMs = null;
       scheduledFps = 0;
     }
-    function syncVisibility() { if (!visible || document.hidden) stop(); else kick(); }
+    function syncVisibility() {
+      if (!visible || document.hidden) { cancelPress(); stop(); }
+      else kick();
+    }
     if (window.IntersectionObserver) { var io = new IntersectionObserver(function (en) { visible = en[0].isIntersecting; syncVisibility(); }); io.observe(stage); observers.push(io); }
     on(document, 'visibilitychange', syncVisibility);
     on(canvas, 'webglcontextlost', function () { stop(); dead = true; });
@@ -768,6 +804,7 @@
       pulse: pulse,
       destroy: function () {
         dead = true;
+        clearPress();
         stop();
         listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2], l[3]); });
         observers.forEach(function (o) { o.disconnect(); });

@@ -41,6 +41,11 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
     clientWidth = stageWidth;
     style = { setProperty() {}, cursor: "", opacity: "", transform: "" };
     classList = { add() {}, remove() {}, toggle() {} };
+    capturedPointer: number | null = null;
+    setPointerCapture(pointerId: number) { this.capturedPointer = pointerId; }
+    hasPointerCapture(pointerId: number) { return this.capturedPointer === pointerId; }
+    releasePointerCapture() { this.capturedPointer = null; }
+    closest() { return null; }
     appendChild(child: ElementStub) { this.children.push(child); return child; }
     get lastChild() { return this.children.at(-1); }
     set innerHTML(_value: string) { this.children = [new ElementStub()]; }
@@ -85,7 +90,7 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
   const handle = mount(stage, { cards: [], onToggle: (open: boolean) => toggles.push(open) });
   const canvas = stage.children[0];
   return {
-    handle, canvas, cardRow: stage.children[1], document, window, observers, toggles, shaderValues, handPoseUploads,
+    handle, stage, canvas, cardRow: stage.children[1], document, window, observers, toggles, shaderValues, handPoseUploads,
     moveOverFigure() { stage.emit("pointermove", { pointerType: "mouse", clientX: 660, clientY: 240 }); },
     visible(value: boolean) { observers[0].callback([{ isIntersecting: value }]); },
     tick(time: number) { now = time; const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(time)); },
@@ -159,6 +164,70 @@ test("personal cards can reverse mid-entrance, settle in 320ms and reuse the fig
   for (let time = 480; time <= 700; time += 20) figure.tick(time);
   assert.equal(figure.cardRow.hidden, true);
   assert.equal(figure.stats().pending, 0);
+  handle.destroy();
+});
+
+for (const end of ["pointerup", "missing pointerup", "lostpointercapture", "blur", "hidden", "pointercancel"]) {
+  test(`mouse drag stops rotating on ${end} and buttonless movement cannot restart it`, () => {
+    const figure = renderer();
+    const handle = figure.handle!;
+    handle.setCards([{ label: "장르", title: "음악", lines: [] }]);
+    figure.visible(true);
+    handle.open();
+    for (let time = 0; time <= 400; time += 20) figure.tick(time);
+
+    const card = figure.cardRow.children[0];
+    const mouse = { target: card, pointerType: "mouse", pointerId: 1, isPrimary: true, button: 0, buttons: 1, clientX: 300, clientY: 200 };
+    const initial = card.style.transform;
+    figure.window.emit("pointerdown", mouse);
+    figure.tick(420);
+    figure.window.emit("pointermove", { ...mouse, clientX: 380 });
+    figure.tick(440);
+    const dragged = card.style.transform;
+    assert.notEqual(dragged, initial);
+
+    if (end === "hidden") {
+      figure.document.hidden = true;
+      figure.document.emit("visibilitychange");
+      figure.document.hidden = false;
+      figure.document.emit("visibilitychange");
+    } else if (end === "lostpointercapture") {
+      figure.stage.emit(end, mouse);
+    } else if (end !== "missing pointerup") {
+      figure.window.emit(end, { ...mouse, buttons: 0, clientX: 380 });
+    }
+    figure.window.emit("pointermove", { ...mouse, button: -1, buttons: 0, clientX: 520 });
+    for (let time = 460; time <= 900; time += 20) figure.tick(time);
+    assert.equal(card.style.transform, dragged);
+    assert.equal(figure.stats().pending, 0);
+    handle.destroy();
+  });
+}
+
+test("only the pointer that started a primary-button drag can turn or release the cards", () => {
+  const figure = renderer({ reducedMotion: true });
+  const handle = figure.handle!;
+  handle.setCards([{ label: "장르", title: "음악", lines: [] }]);
+  figure.visible(true);
+  handle.open();
+  figure.tick(0);
+  const card = figure.cardRow.children[0];
+  const initial = card.style.transform;
+  const mouse = { target: card, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons: 1, clientX: 300, clientY: 200 };
+  figure.window.emit("pointerdown", { ...mouse, button: 2, buttons: 2 });
+  figure.window.emit("pointermove", { ...mouse, buttons: 2, clientX: 400 });
+  figure.tick(40);
+  assert.equal(card.style.transform, initial);
+
+  figure.window.emit("pointerdown", mouse);
+  const otherPointer = { ...mouse, pointerId: 2, pointerType: "touch", clientX: 400 };
+  figure.window.emit("pointermove", otherPointer);
+  figure.window.emit("pointerup", { ...otherPointer, buttons: 0 });
+  figure.tick(80);
+  assert.equal(card.style.transform, initial);
+  figure.window.emit("pointermove", { ...mouse, clientX: 400 });
+  figure.tick(120);
+  assert.notEqual(card.style.transform, initial);
   handle.destroy();
 });
 

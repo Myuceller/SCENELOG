@@ -17,16 +17,17 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
   onChange: (index: number) => void; onClose: () => void; onOpenMovie: (movie: ArchiveMovie) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const closing = useRef(false);
-  const touchStart = useRef<number | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const [slide, setSlide] = useState(0);
   const count = insights.length;
   const active = insights[index];
 
   // Fly out of the card that was tapped (first paint only; paging uses the slide animation).
   useLayoutEffect(() => {
-    const element = panel.current;
+    const element = page.current;
     const origin = originOf(index);
     if (!element || !origin || reducedMotion()) return;
     const box = element.getBoundingClientRect();
@@ -34,8 +35,8 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
     const offsetY = origin.top + origin.height / 2 - (box.top + box.height / 2);
     const scale = Math.max(.18, origin.width / box.width);
     const entrance = element.animate([
-      { transform: `translate(calc(-50% + ${offsetX}px),calc(-50% + ${offsetY}px)) scale(${scale})`, opacity: 0 },
-      { transform: "translate(-50%,-50%) scale(1)", opacity: 1 },
+      { transform: `translate(${offsetX}px,${offsetY}px) scale(${scale})`, opacity: 0 },
+      { transform: "none", opacity: 1 },
     ], { duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" });
     return () => entrance.cancel();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -78,11 +79,31 @@ export function TasteDetail({ insights, index, originOf, onChange, onClose, onOp
   return createPortal(<>
     <div className={styles.veil} onClick={close} />
     <button ref={closeButton} className={styles.close} onClick={close} aria-label="닫기"><X size={20} /></button>
-    <div ref={panel} className={styles.detail} role="dialog" aria-modal="true" aria-label={active.label}
-      onTouchStart={event => { touchStart.current = event.touches[0].clientX; }}
-      onTouchEnd={event => { const start = touchStart.current; touchStart.current = null; if (start === null) return; const dx = event.changedTouches[0].clientX - start; if (Math.abs(dx) > 70) step(dx < 0 ? 1 : -1); }}>
-      <div className={styles.sheet} data-slide={slide || undefined} key={active.id}>{active.rank ? <RankCard insight={active} /> : <InsightCard insight={active} onOpenMovie={movie => { close(); onOpenMovie(movie); }} />}</div>
-      <div className={styles.nav}><button onClick={() => step(-1)} aria-label="이전 카드"><ArrowLeft size={20} /></button><span>{index + 1} / {count}</span><button onClick={() => step(1)} aria-label="다음 카드"><ArrowRight size={20} /></button></div>
+    <div ref={panel} className={styles.detail} role="dialog" aria-modal="true" aria-label={active.label}>
+      <div className={styles.sheet}
+        onTouchStart={event => {
+          const touch = event.touches[0];
+          touchStart.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null;
+        }}
+        onTouchCancel={() => { touchStart.current = null; }}
+        onTouchEnd={event => {
+          const start = touchStart.current;
+          touchStart.current = null;
+          if (!start) return;
+          const touch = event.changedTouches[0];
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+        }}>
+        <div key={active.id} ref={page} className={styles.page} data-slide={slide || undefined}>
+          {active.rank ? <RankCard insight={active} /> : <InsightCard insight={active} onOpenMovie={movie => { close(); onOpenMovie(movie); }} />}
+        </div>
+      </div>
+      <div className={styles.nav}>
+        <button onClick={() => step(-1)} aria-label="이전 카드"><ArrowLeft size={20} /></button>
+        <span aria-live="polite" aria-atomic="true">{index + 1} / {count}</span>
+        <button onClick={() => step(1)} aria-label="다음 카드"><ArrowRight size={20} /></button>
+      </div>
     </div>
   </>, document.body);
 }

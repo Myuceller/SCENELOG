@@ -6,6 +6,7 @@ import { Eye, EyeOff, MailCheck } from "lucide-react";
 import { validateAuthForm, validateEmail, type AuthField, type AuthMode } from "@/lib/supabase/auth-form";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { authMessage } from "@/lib/supabase/auth-errors";
+import { authCallbackUrl } from "@/lib/supabase/auth-return-path";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import styles from "./auth.module.css";
 
@@ -80,7 +81,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
     try {
       const auth = getSupabaseClient().auth;
       const { data, error } = signup
-        ? await auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${window.location.origin}/auth/callback`, data: { display_name: nickname.trim() } } })
+        ? await auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: authCallbackUrl(new URL(window.location.href)), data: { display_name: nickname.trim() } } })
         : await auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw error;
       setPassword(""); setPasswordConfirm(""); setSubmitted(false); setTouched({});
@@ -92,7 +93,12 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
   async function google() {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(""); setNotice("");
-    try { const { error } = await getSupabaseClient().auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${window.location.origin}/auth/callback` } }); if (error) throw error; }
+    try {
+      const { error } = await getSupabaseClient().auth.signInWithOAuth({
+        provider: "google", options: { redirectTo: authCallbackUrl(new URL(window.location.href)) },
+      });
+      if (error) throw error;
+    }
     catch (error) { setError(authMessage(error)); }
     finally { pending.current = false; setBusy(false); }
   }

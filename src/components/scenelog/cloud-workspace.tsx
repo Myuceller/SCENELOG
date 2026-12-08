@@ -100,9 +100,11 @@ export function CloudWorkspace({ user, store }: { user: User; store: WorkspaceSt
 }
 const guestState: SceneState = { version: 1, userId: "", logs: [], catalog: [], watchlist: [], friends: [], recommendations: [], groups: [], comments: [] };
 const guestStore: WorkspaceStore = { state: guestState, update: async () => false, saveRecord: async () => false, saveWatchlist: async () => false };
-export function GuestWorkspace() { return <SceneLogWorkspace store={guestStore} user={null} />; }
+export function GuestWorkspace({ checkingSession = false }: { checkingSession?: boolean }) {
+  return <SceneLogWorkspace store={guestStore} user={null} checkingSession={checkingSession} />;
+}
 
-function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User | null }) {
+function SceneLogWorkspace({ store, user, checkingSession = false }: { store: WorkspaceStore; user: User | null; checkingSession?: boolean }) {
   const { state, update, saveRecord, saveWatchlist, storageError, saving = false, error, reload } = store;
   const { profile, loading: profileLoading } = useOwnProfile(user?.id);
   const incomingRequests = useFriendRequests(user?.id);
@@ -114,13 +116,15 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     const order = [...views.map(item => item.id), "print"] as View[];
     setPane({ view, dir: order.indexOf(view) > order.indexOf(pane.view) ? "forward" : "back" });
   }
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginPrompt, setLoginPrompt] = useState<"workspace" | "record-link" | null>(null);
   const requireLogin = () => {
     if (user) return false;
-    if (selectedRecord && /^\d+$/.test(selectedRecord.movie.id)) {
-      const url = new URL(location.href); url.searchParams.set("movie", selectedRecord.movie.id); history.replaceState(null, "", url);
+    if (selectedRecord) {
+      const url = new URL(location.href);
+      url.searchParams.set("movie", selectedRecord.movie.id);
+      history.replaceState(null, "", url);
     }
-    setLoginOpen(true); return true;
+    setLoginPrompt("workspace"); return true;
   };
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -140,16 +144,32 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
   const [apiQuery, setApiQuery] = useState("");
   const [pickerApiQuery, setPickerApiQuery] = useState("");
   const detailRequest = useRef<AbortController | null>(null);
+  const isGuest = !user;
   useEffect(() => {
-    const id = new URLSearchParams(location.search).get("movie");
-    if (!id || !/^[1-9]\d*$/.test(id)) return;
+    if (checkingSession) return;
+    const url = new URL(location.href);
+    const id = url.searchParams.get("movie");
+    if (!id) return;
+    const sample = sampleMovies.find(movie => movie.id === id);
+    if (!sample && !/^[1-9]\d*$/.test(id)) return;
+    const startRecording = url.searchParams.get("action") === "record";
     const controller = new AbortController();
     detailRequest.current = controller;
-    fetchMovieDetail(id, controller.signal).then(movie => {
-      if (!controller.signal.aborted) setSelectedRecord({ movie: normalizeMovie(movie) });
+    if (startRecording) {
+      queueMicrotask(() => {
+        if (controller.signal.aborted) return;
+        const currentUrl = new URL(location.href);
+        currentUrl.searchParams.delete("action");
+        history.replaceState(null, "", currentUrl);
+        if (isGuest) setLoginPrompt("record-link");
+      });
+    }
+    const details = sample ? Promise.resolve(sample) : fetchMovieDetail(id, controller.signal).then(normalizeMovie);
+    details.then(movie => {
+      if (!controller.signal.aborted) setSelectedRecord({ movie });
     }).catch(() => { if (!controller.signal.aborted) setToast("영화 상세를 불러오지 못했어요. 다시 검색해 주세요."); });
     return () => controller.abort();
-  }, []);
+  }, [checkingSession, isGuest]);
   const catalog = useMovies(apiQuery, page, libraryMode === "tmdb" && view === "discover" && filter === "all");
   const pickerCatalog = useMovies(pickerApiQuery, pickerPage, libraryMode === "tmdb" && picker);
   useEffect(() => {
@@ -205,6 +225,14 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     detailRequest.current?.abort();
     return true;
   }
+  function closeRecord() {
+    setSelectedRecord(null);
+    const url = new URL(location.href);
+    if (!url.searchParams.has("movie")) return;
+    url.searchParams.delete("movie");
+    url.searchParams.delete("action");
+    history.replaceState(null, "", url);
+  }
   async function toggleWatchlist(movieId: string, onlyAdd = false) {
     if (requireLogin()) return;
     const exists = watchlist.some(w => w.movieId === movieId);
@@ -222,7 +250,7 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
     if (!movie) return;
     const success = await saveRecord(movie, log);
     if (!success) return;
-    setSelectedRecord(null); notify("기록을 저장했어요.");
+    closeRecord(); notify("기록을 저장했어요.");
   }
   function shiftMonth(offset: number) { const [year, m] = month.split("-").map(Number); const d = new Date(year, m - 1 + offset, 1); setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); }
   const sortedLogs = sortLogs(myLogs, "rating");
@@ -267,16 +295,15 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
       </div>
     </main>
     <footer className={styles.footer}><div><strong>SceneLog<span>®</span></strong><p>COLLECT SCENES.<span className={styles.sentenceGap} /> KEEP YOUR POINT OF VIEW.</p></div><div><span>YOUR PERSONAL FILM ARCHIVE</span><small>This product uses the TMDB API but is not endorsed or certified by TMDB.</small></div><button className={styles.textButton} onClick={async () => { if (requireLogin()) return; try { notify("사진을 포함한 기록 백업을 만들고 있어요."); const { journalPhotoBackup } = await import("@/lib/journal-assets"); const journals = { [state.userId]: readAccountJournals(localStorage, state.userId) }; const ids = Object.values(journals).flatMap(books => Object.values(books ?? {}).flatMap(book => book.pages.flatMap(page => page.items.flatMap(item => item.assetId ? [item.assetId] : [])))); const journalAssets = await journalPhotoBackup(ids); const blob = new Blob([JSON.stringify({ ...state, journals, journalAssets }, null, 2)], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "scenelog-backup.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); notify("사진까지 포함한 기록 백업을 저장했어요."); } catch { notify("사진 백업을 읽지 못했어요. 이 브라우저의 저장 공간을 확인해 주세요."); } }}>기록 백업 ↗</button></footer>
-    {loginOpen && <Modal title="로그인하고 기록을 남겨보세요" onClose={() => setLoginOpen(false)}><LoginForm onSuccess={() => setLoginOpen(false)} /></Modal>}
     {toast && <div className={styles.toast} role="status"><Check size={17} />{toast}</div>}
     {picker && <Modal title="어떤 영화를 봤나요?" onClose={() => setPicker(false)}>{libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}<label className={styles.search}><Search size={18} /><input autoFocus aria-label="기록할 영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목 또는 감독"} maxLength={100} value={pickerQuery} onChange={e => { setPickerQuery(e.target.value); setPickerPage(1); }} /></label>{libraryMode === "tmdb" && <CatalogFeedback result={pickerCatalog.result} onRetry={pickerCatalog.retry} onDemo={() => changeLibrary("sample")} />}<div className={styles.pickerList}>{pickerFilms.map(m => <button key={m.id} onClick={() => { setPicker(false); openMovie(m, undefined, true, pickerDate); }}><Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={m.poster} alt="" /><span><strong>{m.title}</strong><small>{m.year ?? "개봉일 미정"} · {m.director}</small></span><Plus size={19} /></button>)}</div>{libraryMode === "tmdb" && <CatalogPagination result={pickerCatalog.result} page={pickerPage} onChange={setPickerPage} />}{pickerFilms.length === 0 && (libraryMode === "sample" || pickerCatalog.result?.status === "success") && <p className={styles.helper}>찾는 영화가 없어요. 다른 제목을 입력해 주세요.</p>}</Modal>}
-    {selectedRecord && (
+    {selectedRecord && loginPrompt !== "record-link" && (
       <RecordDialog
         key={`${selectedRecord.movie.id}-${selectedRecord.entry?.id ?? "new"}`}
         readOnly={!user}
         onLogin={requireLogin}
         beforeClose={abortPendingMovieDetails}
-        onClose={() => setSelectedRecord(null)}
+        onClose={closeRecord}
         movie={selectedRecord.movie}
         movies={movies}
         personal
@@ -303,6 +330,7 @@ function SceneLogWorkspace({ store, user }: { store: WorkspaceStore; user: User 
         }))}
       />
     )}
+    {loginPrompt && <Modal title="로그인하고 기록을 남겨보세요" onClose={() => setLoginPrompt(null)}><LoginForm onSuccess={() => setLoginPrompt(null)} /></Modal>}
     {selectedDay && <Modal title={`${Number(selectedDay.slice(5, 7))}월 ${Number(selectedDay.slice(8))}일의 장면`} onClose={() => setSelectedDay(null)}><DayRecords date={selectedDay} logs={state.logs} movies={movies} user={state.userId} covers={state.calendarCovers?.[state.userId]} onCover={logId => update(s => ({ ...s, calendarCovers: { ...s.calendarCovers, [s.userId]: { ...s.calendarCovers?.[s.userId], [selectedDay]: logId } } }))} onOpen={(movie, log) => { setSelectedDay(null); openMovie(movie, log); }} />{selectedDayLogs.length === 0 && <Empty title="아직 붙이지 않은 포스터">이날 본 영화가 있다면 기록해 보세요.</Empty>}<button className={`${styles.blackButton} ${styles.dayAction}`} disabled={selectedDay > today()} onClick={() => { chooseFilm(selectedDay); setSelectedDay(null); }}><Plus size={17} />{selectedDay > today() ? "관람 후에 기록할 수 있어요" : "이 날짜에 영화 기록"}</button></Modal>}
   </div>;
 }

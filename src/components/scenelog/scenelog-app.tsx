@@ -47,5 +47,5 @@ export function SceneLogApp() {
   // archive is mounted after an authenticated user is available.
   return session.user
     ? <AuthenticatedWorkspace key={session.user.id} user={session.user} />
-    : <GuestWorkspace />;
+    : <GuestWorkspace checkingSession={session.loading} />;
 }

@@ -5,19 +5,13 @@ import { useCallback, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 import type { ArchiveMovie } from "@/lib/archive-movies";
 import type { AccountId, FilmLog } from "@/lib/scene-model";
-import { viewingArchive } from "@/lib/collection-insights";
+import { viewingArchive, type ViewingArchiveSort } from "@/lib/collection-insights";
 import { Popover } from "./tool-strip";
 import strip from "./tool-strip.module.css";
 import styles from "./collection-views.module.css";
 
 const PAGE_SIZES = [10, 20, 50] as const;
-type Sort = "watched" | "record" | "rating" | "count";
-const sortNames: Record<Sort, string> = { watched: "본 날짜 순", record: "기록한 순", rating: "별점 높은 순", count: "많이 본 순" };
-
-/** The date shown for a film in the list. A missing viewing date stays missing; it is never replaced by the record date. */
-function shownDay(sort: Sort, item: { watchedOn: string; latest: FilmLog }) {
-  return sort === "record" ? item.latest.createdAt.slice(0, 10) : item.watchedOn;
-}
+const sortNames: Record<ViewingArchiveSort, string> = { watched: "본 날짜 순", record: "기록한 순", rating: "별점 높은 순", count: "많이 본 순" };
 
 export function VhsArchive({ movies, logs, user, onOpen, onRewatch }: {
   movies: ArchiveMovie[]; logs: FilmLog[]; user: AccountId;
@@ -26,18 +20,16 @@ export function VhsArchive({ movies, logs, user, onOpen, onRewatch }: {
   const [rewatchedOnly, setRewatchedOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>("watched");
+  const [sort, setSort] = useState<ViewingArchiveSort>("watched");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(10);
   const [menu, setMenu] = useState<"sort" | "size" | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const resultsRef = useRef<HTMLParagraphElement>(null);
-  const items = viewingArchive(movies, logs, user);
+  const items = viewingArchive(movies, logs, user, sort);
   const rewatched = items.filter(item => item.entries.length > 1).length;
   const term = query.trim().toLocaleLowerCase();
-  const byRecord = (a: typeof items[number], b: typeof items[number]) => b.latest.createdAt.localeCompare(a.latest.createdAt);
-  const visible = items.filter(item => (!rewatchedOnly || item.entries.length > 1) && (!term || [item.movie.title, item.movie.originalTitle, ...item.movie.genres, ...item.entries.map(entry => entry.review)].some(text => text.toLocaleLowerCase().includes(term))))
-    .sort((a, b) => sort === "record" ? byRecord(a, b) : sort === "watched" ? b.watchedOn.localeCompare(a.watchedOn) || byRecord(a, b) : sort === "rating" ? (b.latest.rating ?? -1) - (a.latest.rating ?? -1) || byRecord(a, b) : b.entries.length - a.entries.length || byRecord(a, b));
+  const visible = items.filter(item => (!rewatchedOnly || item.entries.length > 1) && (!term || [item.movie.title, item.movie.originalTitle, ...item.movie.genres, ...item.entries.map(entry => entry.review)].some(text => text.toLocaleLowerCase().includes(term))));
 
   const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -57,7 +49,7 @@ export function VhsArchive({ movies, logs, user, onOpen, onRewatch }: {
   const grouped = sort === "watched" || sort === "record";
   const groups: { key: string; label: string; items: typeof visible }[] = [];
   for (const item of pageItems) {
-    const day = shownDay(sort, item);
+    const day = item.rowDay;
     const key = grouped ? day.slice(0, 7) : "";
     let group = groups[groups.length - 1];
     if (!group || group.key !== key) {
@@ -72,7 +64,7 @@ export function VhsArchive({ movies, logs, user, onOpen, onRewatch }: {
     <div className={strip.controls}>
       <Popover open={menu === "sort"} onToggle={() => setMenu(current => current === "sort" ? null : "sort")} onClose={closeMenu} label={`정렬 ${sortNames[sort]}`}
         button={<><span>{sortNames[sort]}</span><ChevronDown size={18} aria-hidden="true" /></>}>
-        <div className={strip.list}>{(Object.keys(sortNames) as Sort[]).map(value => <button type="button" key={value} data-current={sort === value || undefined} onClick={() => { setSort(value); resetPage(); closeMenu(); }}>{sortNames[value]}{sort === value && <Check size={16} aria-hidden="true" />}</button>)}</div>
+        <div className={strip.list}>{(Object.keys(sortNames) as ViewingArchiveSort[]).map(value => <button type="button" key={value} data-current={sort === value || undefined} onClick={() => { setSort(value); resetPage(); closeMenu(); }}>{sortNames[value]}{sort === value && <Check size={16} aria-hidden="true" />}</button>)}</div>
       </Popover>
       <button type="button" className={strip.toggle} aria-pressed={rewatchedOnly} onClick={() => { setRewatchedOnly(value => !value); resetPage(); }}>다시 본 영화 <b>{rewatched}</b></button>
       <Popover open={menu === "size"} onToggle={() => setMenu(current => current === "size" ? null : "size")} onClose={closeMenu} label={`한 페이지에 ${pageSize}편씩 보기`}
@@ -85,17 +77,16 @@ export function VhsArchive({ movies, logs, user, onOpen, onRewatch }: {
     {groups.map(group => <section className={styles.group} key={group.key || "all"} data-flat={!group.label || undefined} aria-label={group.label || undefined}>
       {group.label && <h3 className={styles.month}>{group.label}<span>{group.items.length}편</span></h3>}
       {group.items.map(item => {
-        const { movie, entries, latest } = item;
-        const day = shownDay(sort, item);
+        const { movie, entries, rowEntry, rowDay } = item;
         const open = expanded === movie.id;
         return <article className={styles.row} key={movie.id}>
-          <div className={styles.day}>{day ? <>{day.slice(8, 10)}<small>{Number(day.slice(5, 7))}월</small></> : <>—<small>미정</small></>}</div>
+          <div className={styles.day}>{rowDay ? <>{rowDay.slice(8, 10)}<small>{Number(rowDay.slice(5, 7))}월</small></> : <>—<small>미정</small></>}</div>
           <Image className={styles.poster} src={movie.poster} width={128} height={192} sizes="64px" alt="" />
           <div className={styles.body}>
-            <button type="button" className={styles.title} onClick={() => onOpen(movie, latest)}>{movie.title}</button>
-            <div className={styles.meta}><b data-empty={latest.rating === null || undefined}>{latest.rating === null ? "미평가" : `★ ${latest.rating.toFixed(1)}`}</b>
+            <button type="button" className={styles.title} onClick={() => onOpen(movie, rowEntry)}>{movie.title}</button>
+            <div className={styles.meta}><b data-empty={rowEntry.rating === null || undefined}>{rowEntry.rating === null ? "미평가" : `★ ${rowEntry.rating.toFixed(1)}`}</b>
               <button type="button" aria-expanded={open} aria-controls={`log-history-${movie.id}`} onClick={() => setExpanded(open ? null : movie.id)}>{entries.length}회 관람<ChevronDown size={15} aria-hidden="true" /></button></div>
-            {latest.review && <p className={styles.review}>{latest.review}</p>}
+            {rowEntry.review && <p className={styles.review}>{rowEntry.review}</p>}
             {open && <div className={styles.history} id={`log-history-${movie.id}`}>
               {entries.map(entry => <div className={styles.historyRow} key={entry.id}>
                 <time>{entry.watchedOn ? entry.watchedOn.replaceAll("-", ".") : "관람일 미정"}</time><span>{entry.rating === null ? "미평가" : `★ ${entry.rating.toFixed(1)}`}</span>

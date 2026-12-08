@@ -49,6 +49,8 @@ function MovieSynopsis({ text }: { text: string }) {
   );
 }
 
+type LeaveAction = "close" | "rewatch" | "recommend";
+
 type RecordDialogProps = RecordEditorProps & {
   readOnly?: boolean;
   onLogin?: () => void;
@@ -60,9 +62,35 @@ type RecordDialogProps = RecordEditorProps & {
 export function RecordDialog({ readOnly = false, onLogin, onClose, beforeClose, onRecommend, ...editorProps }: RecordDialogProps) {
   const { movie, personal } = editorProps;
   const isLoadingDetails = movie.source === "tmdb" && !movie.detailLoaded;
+  const dirtyRef = useRef(false);
+  const [pendingAction, setPendingAction] = useState<LeaveAction | null>(null);
+  const keepWritingButton = useRef<HTMLButtonElement>(null);
 
-  return (
-    <Modal title={movie.title} onClose={onClose} beforeClose={beforeClose} wide>
+  function canLeaveRecord(action: LeaveAction) {
+    if (editorProps.saving || pendingAction) return false;
+    if (!dirtyRef.current) return true;
+    setPendingAction(action);
+    return false;
+  }
+
+  function discardChanges() {
+    if (editorProps.saving || !pendingAction) return;
+    setPendingAction(null);
+    switch (pendingAction) {
+      case "close":
+        if (beforeClose?.() !== false) onClose();
+        break;
+      case "rewatch":
+        editorProps.onRewatch();
+        break;
+      case "recommend":
+        onRecommend();
+        break;
+    }
+  }
+
+  return <>
+    <Modal title={movie.title} onClose={onClose} beforeClose={() => canLeaveRecord("close") && beforeClose?.() !== false} wide>
       <div className={styles.filmIntro}>
         {/* The original poster URL is also used by the Canvas PNG exporter. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -76,7 +104,7 @@ export function RecordDialog({ readOnly = false, onLogin, onClose, beforeClose, 
           <MovieSynopsis text={movie.description} />
           {!personal && (
             <div className={styles.buttonRow}>
-              <button type="button" className={styles.outlineButton} onClick={onRecommend}>
+              <button type="button" className={styles.outlineButton} onClick={() => { if (canLeaveRecord("recommend")) onRecommend(); }}>
                 <Send size={15} /> 친구에게 추천
               </button>
             </div>
@@ -89,10 +117,16 @@ export function RecordDialog({ readOnly = false, onLogin, onClose, beforeClose, 
           <button className={styles.blackButton} onClick={onLogin}>로그인하고 기록하기</button>
         </div>
       ) : (
-        <RecordEditor {...editorProps} />
+        <RecordEditor {...editorProps} dirtyRef={dirtyRef} onRewatch={() => { if (canLeaveRecord("rewatch")) editorProps.onRewatch(); }} />
       )}
     </Modal>
-  );
+    {pendingAction && <Modal title="작성 중인 변경을 버릴까요?" onClose={() => setPendingAction(null)} initialFocusRef={keepWritingButton}>
+      <div className={styles.buttonRow}>
+        <button ref={keepWritingButton} type="button" className={styles.blackButton} onClick={() => setPendingAction(null)}>계속 쓰기</button>
+        <button type="button" className={styles.outlineButton} disabled={editorProps.saving} onClick={discardChanges}>변경 버리기</button>
+      </div>
+    </Modal>}
+  </>;
 }
 
 export function RecommendDialog({ movie, state, onClose, onSend }: { movie: Movie; state: SceneState; onClose: () => void; onSend: (to: AccountId[], note: string) => void }) {

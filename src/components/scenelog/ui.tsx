@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Send, X } from "lucide-react";
 import { accounts, type AccountId, type FilmComment } from "@/lib/scene-store";
 import styles from "./scenelog.module.css";
@@ -13,7 +13,7 @@ export function Empty({ title, children, headingLevel = 3 }: { title: string; ch
   const Heading = headingLevel === 2 ? "h2" : "h3";
   return <div className={styles.empty}><span aria-hidden="true">＋</span><Heading className={styles.emptyTitle}>{title}</Heading>{children && <p>{children}</p>}</div>;
 }
-export function Modal({ title, children, onClose, wide = false, beforeClose }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; beforeClose?: () => boolean }) {
+export function Modal({ title, children, onClose, wide = false, beforeClose, initialFocusRef }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; beforeClose?: () => boolean; initialFocusRef?: RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const timer = useRef<number | null>(null);
@@ -23,7 +23,8 @@ export function Modal({ title, children, onClose, wide = false, beforeClose }: {
     if (!dialog) return;
     const trigger = document.activeElement;
     dialog.showModal();
-    dialog.querySelector<HTMLElement>("[data-modal-title]")?.focus({ preventScroll: true });
+    const initialFocus = initialFocusRef?.current ?? dialog.querySelector<HTMLElement>("[data-modal-title]");
+    initialFocus?.focus({ preventScroll: true });
     return () => {
       dialog.close();
       if (timer.current !== null) window.clearTimeout(timer.current);
@@ -33,7 +34,7 @@ export function Modal({ title, children, onClose, wide = false, beforeClose }: {
         trigger.focus({ preventScroll: true });
       }
     };
-  }, []);
+  }, [initialFocusRef]);
   // Play the slide-down before the parent unmounts the dialog.
   const close = useCallback(() => {
     if (timer.current !== null || beforeClose?.() === false) return;

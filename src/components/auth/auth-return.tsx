@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { authMessage } from "@/lib/supabase/auth-errors";
+import { safeAuthReturnPath } from "@/lib/supabase/auth-return-path";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import styles from "./auth.module.css";
 
@@ -19,7 +20,8 @@ export function AuthReturn({ resetPassword = false }: { resetPassword?: boolean 
     async function finish() {
       try {
         const params = new URLSearchParams(window.location.search);
-        if (params.has("error") || new URLSearchParams(window.location.hash.slice(1)).has("error")) {
+        const fragment = new URLSearchParams(window.location.hash.slice(1));
+        if (params.has("error") || fragment.has("error")) {
           throw new Error("Invalid authentication link");
         }
         // Require a callback code instead of accepting an unrelated existing session.
@@ -32,7 +34,7 @@ export function AuthReturn({ resetPassword = false }: { resetPassword?: boolean 
         if (!active) return;
         window.history.replaceState(null, "", window.location.pathname);
         if (resetPassword) setReady(true);
-        else window.location.replace("/app");
+        else window.location.replace(safeAuthReturnPath(fragment.get("next")));
       } catch {
         if (active) setError("인증 링크가 만료되었거나 확인할 수 없습니다. 요청했던 브라우저에서 열거나 다시 요청해 주세요.");
       }

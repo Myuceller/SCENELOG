@@ -1,0 +1,28 @@
+const defaultReturnPath = "/app";
+const returnPages = new Set(["/app", "/films", "/community", "/settings"]);
+const moviePath = /^\/movies\/[1-9]\d*$/;
+const sharedListPath = /^\/lists\/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+export function safeAuthReturnPath(candidate: string | null) {
+  if (!candidate || /[\s\\]/u.test(candidate)) return defaultReturnPath;
+  const pathname = candidate.split(/[?#]/, 1)[0];
+  if (returnPages.has(pathname) || moviePath.test(pathname) || sharedListPath.test(pathname)) return candidate;
+  return defaultReturnPath;
+}
+
+export function loginHref(returnPath: string) {
+  const next = safeAuthReturnPath(returnPath);
+  return next === defaultReturnPath ? "/login" : `/login?${new URLSearchParams({ next })}`;
+}
+
+export function authCallbackUrl(currentUrl: URL) {
+  const destination = currentUrl.pathname === "/login"
+    ? currentUrl.searchParams.get("next")
+    : currentUrl.pathname + currentUrl.search + currentUrl.hash;
+  const next = safeAuthReturnPath(destination);
+  const callback = new URL("/auth/callback", currentUrl.origin);
+  // Supabase checks the callback allowlist without the fragment and preserves it
+  // when PKCE adds the code. Each login keeps its own destination, even in a new tab.
+  if (next !== defaultReturnPath) callback.hash = new URLSearchParams({ next }).toString();
+  return callback.href;
+}

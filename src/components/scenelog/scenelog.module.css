@@ -226,6 +226,11 @@
 .dialog::backdrop { background:#0008; backdrop-filter:blur(4px); }
 .dialogTitle { font-size:28px; margin:17px 0 25px; letter-spacing:-.8px; }
 .filmIntro { display:flex; gap:23px; margin-bottom:27px; }
+.dialog:has(.filmIntro) .dialogTitle, .filmIntro { font-family:var(--catalog-font); }
+.filmSynopsis { margin:0 0 4px; }
+.filmSynopsis>p { margin:0; }
+.clampedSynopsis { display:-webkit-box; -webkit-line-clamp:3; line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.synopsisToggle { margin-top:6px; padding:6px 0; border:0; background:none; font-size:var(--fs-12); font-weight:700; color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
 .filmIntro>img { width:115px; height:164px; object-fit:cover; }
 .filmIntro>div { flex:1; }
 .filmIntro p { font-size:var(--fs-12); line-height:1.6; }

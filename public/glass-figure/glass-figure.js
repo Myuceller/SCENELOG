@@ -299,29 +299,35 @@
     ['uRes', 'uTime', 'uLook', 'uShift', 'uPulse', 'uBreath', 'uZoom', 'uHand', 'uSlide', 'uE', 'uW', 'uHc', 'uH[0]', 'uAccent'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
 
     /* ---------- sizing with adaptive resolution ---------- */
-    var coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-    // Ray marching is expensive per pixel. Start within budget instead of waiting
-    // for dozens of overloaded frames before reducing a Retina-sized buffer.
-    var scale = Math.min(window.devicePixelRatio || 1, 1);
-    var pixelBudget = coarse ? 200000 : 360000;
+    var hasCoarsePointer = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    var hasFinePointer = window.matchMedia && matchMedia('(pointer: fine)').matches;
+    var maxPixelRatio = hasFinePointer ? 1.25 : 1;
+    var basePixelBudget = hasCoarsePointer ? 200000 : 360000;
+    // Raising both buffer dimensions increases the ray-marched pixel count quadratically.
+    var pixelBudget = basePixelBudget * maxPixelRatio * maxPixelRatio;
     var rect = { left: 0, top: 0, width: 1, height: 1 }, shift = 0, shift0 = 0, zoom = 1;
     function resize() {
       rect = stage.getBoundingClientRect();
-      var w = Math.max(rect.width, 1), h = Math.max(rect.height, 1);
-      var s = Math.min(scale, Math.sqrt(pixelBudget / (w * h)));
-      var width = Math.max(2, Math.floor(w * s)), height = Math.max(2, Math.floor(h * s));
+      var stageWidth = Math.max(rect.width, 1);
+      var stageHeight = Math.max(rect.height, 1);
+      var budgetScale = Math.sqrt(pixelBudget / (stageWidth * stageHeight));
+      var renderScale = Math.min(window.devicePixelRatio || 1, maxPixelRatio, budgetScale);
+      var width = Math.max(2, Math.floor(stageWidth * renderScale));
+      var height = Math.max(2, Math.floor(stageHeight * renderScale));
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       gl.viewport(0, 0, canvas.width, canvas.height);
-      zoom = opts.zoom || (w / h > 1.05 ? 1 : 1.22);
-      shift0 = (opts.offsetX || 0) * (w / h); shift = shift0;         // offsetX: -1..1, where the figure sits sideways (0 = centre)
+      var aspectRatio = stageWidth / stageHeight;
+      zoom = opts.zoom || (aspectRatio > 1.05 ? 1 : 1.22);
+      shift0 = (opts.offsetX || 0) * aspectRatio;
+      shift = shift0;
       setHint();
     }
     function setHint() {
       var open = deck && deck.open;
       hintText.textContent = open
         ? 'Drag sideways \u00b7 swipe down to close'
-        : (coarse ? 'Tap the head or the glasses' : 'Click the head or the glasses');
+        : (hasCoarsePointer ? 'Tap the head or the glasses' : 'Click the head or the glasses');
     }
     resize();
     on(window, 'resize', resize);

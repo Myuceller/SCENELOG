@@ -15,7 +15,7 @@ class EventTargetStub {
   emit(type: string, event: Record<string, unknown> = {}) { this.listeners.get(type)?.forEach(handler => handler(event)); }
 }
 
-function renderer({ coarse = false, failShader = false } = {}) {
+function renderer({ coarse = false, failShader = false, stageWidth = 1280, stageHeight = 640, devicePixelRatio = 2 } = {}) {
   let now = 0, sequence = 0, draws = 0, released = 0, deletedBuffers = 0, deletedPrograms = 0, deletedShaders = 0;
   const frames = new Map<number, (time: number) => void>();
   const gl = new Proxy({
@@ -31,7 +31,7 @@ function renderer({ coarse = false, failShader = false } = {}) {
   class ElementStub extends EventTargetStub {
     children: ElementStub[] = [];
     width = 0; height = 0; hidden = false; className = "";
-    clientWidth = 1440;
+    clientWidth = stageWidth;
     style = { setProperty() {}, cursor: "" };
     classList = { add() {}, remove() {}, toggle() {} };
     appendChild(child: ElementStub) { this.children.push(child); return child; }
@@ -40,7 +40,7 @@ function renderer({ coarse = false, failShader = false } = {}) {
     set textContent(_value: string) { this.children = []; }
     setAttribute() {}
     getContext() { return gl; }
-    getBoundingClientRect() { return { left: 0, top: 0, width: 1440, height: 640 }; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: stageWidth, height: stageHeight }; }
     contains(target: ElementStub): boolean { return target === this || this.children.some(child => child.contains(target)); }
   }
   const stage = new ElementStub();
@@ -55,8 +55,8 @@ function renderer({ coarse = false, failShader = false } = {}) {
     disconnect() { this.disconnected = true; }
   }
   const window = Object.assign(new EventTargetStub(), {
-    devicePixelRatio: 2, innerWidth: 1440, innerHeight: 900,
-    matchMedia: (query: string) => ({ matches: query === "(pointer: coarse)" && coarse }),
+    devicePixelRatio, innerWidth: 1440, innerHeight: 900,
+    matchMedia: (query: string) => ({ matches: query === (coarse ? "(pointer: coarse)" : "(pointer: fine)") }),
     IntersectionObserver: IntersectionObserverStub,
   });
   const testModule = { exports: {} as unknown };
@@ -81,15 +81,23 @@ function renderer({ coarse = false, failShader = false } = {}) {
   };
 }
 
-test("Retina desktops and phones start inside their GPU pixel budgets", () => {
-  for (const coarse of [false, true]) {
-    const r = renderer({ coarse });
-    assert.ok(r.handle);
-    assert.ok(r.canvas.width * r.canvas.height <= (coarse ? 200000 : 360000));
-    assert.equal(r.stats().draws, 0, "do not draw before the intersection observer confirms visibility");
-    r.handle.destroy();
-  }
-});
+const resolutionCases = [
+  { name: "large desktop", options: {}, expected: [1060, 530] },
+  { name: "small Retina desktop canvas", options: { stageWidth: 400, stageHeight: 320 }, expected: [500, 400] },
+  { name: "standard density desktop canvas", options: { stageWidth: 400, stageHeight: 320, devicePixelRatio: 1 }, expected: [400, 320] },
+  { name: "phone", options: { coarse: true, stageWidth: 378, stageHeight: 520 }, expected: [378, 520] },
+  { name: "large touch screen", options: { coarse: true }, expected: [632, 316] },
+];
+
+for (const { name, options, expected } of resolutionCases) {
+  test(`initial canvas resolution on a ${name}`, () => {
+    const { handle, canvas, stats } = renderer(options);
+    assert.ok(handle);
+    assert.deepEqual([canvas.width, canvas.height], expected);
+    assert.equal(stats().draws, 0, "do not draw before the intersection observer confirms visibility");
+    handle.destroy();
+  });
+}
 
 test("120 Hz screens are capped at 15 idle / 30 interactive draws per second; cards still open and close", () => {
   const r = renderer();

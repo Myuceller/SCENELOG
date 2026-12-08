@@ -18,10 +18,29 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 export default async function FilmsPage({ searchParams }: Props) {
   const params = await parameters(searchParams); const result = await getMovies(params);
+  const firstRowPoster = result.data.slice(0, 2).findIndex(movie => Boolean(movie.poster));
   const href = (page: number) => `/films?${new URLSearchParams({ ...(params.query ? { query: params.query } : {}), page: String(page) })}`;
   return <PublicLayout><main id="main" className={styles.page}><p className={styles.eyebrow}>FIND YOUR NEXT SCENE</p><h1>{params.query ? `‘${params.query}’ 검색 결과` : "다음 장면을 골라볼까요?"}</h1><p className={styles.intro}>영화 정보는 로그인 없이. 나의 별점과 감상은 로그인 후 기록하세요.</p>
     <form action="/films" role="search" className={styles.search}><label htmlFor="movie-query" className="sr-only">영화 검색</label><input id="movie-query" name="query" type="search" maxLength={100} defaultValue={params.query} placeholder="영화 제목 검색" /><button type="submit">검색</button></form>
-    <div className={styles.grid}>{result.data.map(movie => <article className={styles.card} key={movie.id}><Link href={`/movies/${movie.id}`} prefetch={false}>{movie.poster && <Image src={movie.poster} alt={`${movie.title} 포스터`} width={220} height={330} sizes="(max-width: 760px) 44vw, (max-width: 1000px) 22vw, 220px" />}<h2>{movie.title}</h2></Link><p>{movie.year ?? "개봉일 미정"} · {movie.genres.join(" / ")}</p></article>)}</div>
+    <div className={styles.grid}>
+      {result.data.map((movie, index) => (
+        <article className={styles.card} key={movie.id}>
+          <Link href={`/movies/${movie.id}`} prefetch={false}>
+            {movie.poster && <Image
+              src={movie.poster}
+              alt={`${movie.title} 포스터`}
+              width={220}
+              height={330}
+              sizes="(max-width: 760px) 44vw, (max-width: 1000px) 22vw, 220px"
+              loading={index === firstRowPoster ? "eager" : "lazy"}
+              fetchPriority={index === firstRowPoster ? "high" : undefined}
+            />}
+            <h2>{movie.title}</h2>
+          </Link>
+          <p>{movie.year ?? "개봉일 미정"} · {movie.genres.join(" / ")}</p>
+        </article>
+      ))}
+    </div>
     {!result.data.length && <p className={styles.empty}>검색 결과가 없어요. 다른 영화 제목을 입력해 보세요.</p>}
     <nav className={styles.pages} aria-label="영화 목록 페이지">{params.page > 1 && <Link href={href(params.page - 1)}>이전 페이지</Link>}<span>{params.page} / {Math.max(1, result.pagination.totalPages)}</span>{params.page < result.pagination.totalPages && <Link href={href(params.page + 1)}>다음 페이지</Link>}</nav>
   </main></PublicLayout>;

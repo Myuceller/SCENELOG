@@ -72,7 +72,7 @@
 .chips button { padding:8px 15px; border:1px solid #d7d7d7; background:none; border-radius:30px; font-size:var(--fs-11); font-weight:550; }
 .chips button.selectedChip { background:var(--foreground); border-color:var(--foreground); color:#fff; }
 .movieGrid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:20px; }
-.movieCard { min-width:0; }
+.movieCard { min-width:0; font-family:var(--catalog-font); }
 .posterButton { display:block; position:relative; padding:0; border:0; background:#ddd; width:100%; aspect-ratio:2/3; overflow:hidden; }
 .posterButton>img { width:100%; height:100%; object-fit:cover; transition:transform .35s; }
 .posterButton:hover>img { transform:scale(1.04); }

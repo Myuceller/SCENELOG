@@ -121,7 +121,10 @@ function InsightCard({ insight, insights, onOpenMovie }: {
   onOpenMovie: (movie: ArchiveMovie) => void;
 }) {
   const [rankMode, setRankMode] = useState<RankMode>("liked");
+  const [showRemainingFilms, setShowRemainingFilms] = useState(false);
   const ranking = insight.rank;
+  const isHighestRating = insight.id === "best";
+  const remainingFilmCount = isHighestRating ? Math.max(0, insight.films.length - 3) : 0;
   const lead = insight.films[0]?.movie;
   const headerName = ranking?.[rankMode][0]?.name ?? insight.name;
   const heading = ranking ? rankHeadings[rankMode] : insight.sentence;
@@ -152,7 +155,7 @@ function InsightCard({ insight, insights, onOpenMovie }: {
       {ranking ? <>
         <ol className={styles.ranking}>
           {ranking[rankMode].map((row, index) => <li key={row.name}>
-            <span className={styles.rankNo}>{index + 1}</span>
+            <span className={styles.rankNo}>{index + 1}위</span>
             <span>{row.name}</span>
             <span className={styles.rankValue}>
               <b>{rankMode === "liked" ? `★ ${row.average.toFixed(1)}` : `${row.count}편`}</b>
@@ -161,20 +164,28 @@ function InsightCard({ insight, insights, onOpenMovie }: {
           </li>)}
         </ol>
         <p className={styles.foot}>
-          {rankMode === "liked" ? "평균 별점이 높은 순서예요. 2편 이상 본 장르만 셌어요." : "많이 본 순서예요. 많이 봤다고 다 좋아하는 건 아니에요."}
+          {ranking.criteria[rankMode]}
           {" "}{ranking.foot}
         </p>
       </> : <>
         <div className={styles.more}>
           {insight.films.slice(0, 3).map(({ movie, log }) => <button key={movie.id}
-            onClick={() => onOpenMovie(movie)} aria-label={`${movie.title} ${log.rating?.toFixed(1)}점 기록 열기`}>
+            onClick={() => onOpenMovie(movie)} aria-label={isHighestRating ? `${movie.title} 기록 열기` : `${movie.title} ${log.rating?.toFixed(1)}점 기록 열기`}>
             <Image src={movie.poster} width={120} height={180} sizes="120px" alt="" />
-            <small><span>{movie.title}</span><b>★{log.rating?.toFixed(1)}</b></small>
+            <small><span>{movie.title}</span>{!isHighestRating && <b>★{log.rating?.toFixed(1)}</b>}</small>
           </button>)}
         </div>
-        <dl className={styles.stats}>
+        {remainingFilmCount > 0 && <div className={styles.remainingFilms}>
+          <button type="button" aria-expanded={showRemainingFilms} onClick={() => setShowRemainingFilms(!showRemainingFilms)}>
+            {showRemainingFilms ? "접기" : `나머지 ${remainingFilmCount}편 보기`}
+          </button>
+          {showRemainingFilms && <ul>{insight.films.slice(3).map(({ movie }) => <li key={movie.id}>
+            <button type="button" onClick={() => onOpenMovie(movie)} aria-label={`${movie.title} 기록 열기`}>{movie.title}</button>
+          </li>)}</ul>}
+        </div>}
+        {insight.stats.length > 0 && <dl className={styles.stats}>
           {insight.stats.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-        </dl>
+        </dl>}
       </>}
     </div>
   </article>;

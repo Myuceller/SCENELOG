@@ -48,6 +48,26 @@ test("장르 순위는 편수가 아니라 별점으로 좋아한 장르를 앞�
   assert.match(rank.rank!.foot, /액션은 가장 많이 봤지만, 가장 좋아한 건 드라마예요/);
 });
 
+test("좋아한 장르는 편수를 반영한 점수로 정렬하고 목록에는 실제 평균과 편수를 표시한다", () => {
+  const movies = [
+    ...["a", "b"].map(id => movie(id, ["애니메이션"])),
+    ...["c", "d", "e", "f", "g", "h"].map(id => movie(id, ["드라마", "드라마"])),
+    ...["i", "j", "k", "l", "m", "n"].map(id => movie(id, [])),
+  ];
+  const logs = movies.map(film => {
+    if (film.genres.includes("애니메이션")) return log(film.id, 5);
+    if (film.genres.includes("드라마")) return log(film.id, 4.8);
+    return log(film.id, 1);
+  });
+  const { insights } = buildTasteInsights(movies, logs, "guma");
+  const ranking = insights.find(insight => insight.id === "rank")!.rank!;
+  assert.deepEqual(ranking.liked.map(row => [row.name, row.count, row.average.toFixed(1)]), [
+    ["드라마", 6, "4.8"], ["애니메이션", 2, "5.0"],
+  ]);
+  assert.match(ranking.criteria.liked, /전체 평균/);
+  assert.match(ranking.criteria.watched, /별점을 남긴 영화/);
+});
+
 test("한 편뿐인 장르는 순위에 오르지 않는다", () => {
   const movies = [movie("a", ["드라마"]), movie("b", ["SF"]), movie("c", ["코미디"])];
   const result = buildTasteInsights(movies, [log("a", 5), log("b", 4), log("c", 3)], "guma");
@@ -107,11 +127,29 @@ test("요일 분석은 유효한 관람일만 쓴다", () => {
   assert.equal(week.big, "4.7");
 });
 
-test("가장 높게 준 영화는 동점이면 더 최근 기록을 고른다", () => {
-  const movies = ["a", "b", "c"].map(id => movie(id, ["x"]));
-  const best = buildTasteInsights(movies, [log("a", 5, { createdAt: "2026-11-01T00:00:00Z" }), log("b", 5, { createdAt: "2026-11-05T00:00:00Z" }), log("c", 4)], "guma").insights.find(item => item.id === "best")!;
-  assert.equal(best.name, "b");
-  assert.equal(best.sentence, "가장 높게 준 영화는 b예요");
+test("최고점이 5점 미만이고 한 편뿐이면 그 작품과 실제 최고점만 남긴다", () => {
+  const movies = [movie("a", [], { title: "소울" }), movie("b", []), movie("c", [])];
+  const { insights } = buildTasteInsights(movies, [log("a", 4.7), log("b", 3.5), log("c", 4)], "guma");
+  const best = insights.find(insight => insight.id === "best")!;
+  assert.equal(best.big, "4.7점");
+  assert.equal(best.name, "1편");
+  assert.equal(best.sentence, "별점을 남긴 3편 중 1편에 가장 높은 점수를 줬어요.");
+  assert.deepEqual(best.films.map(film => film.movie.title), ["소울"]);
+  assert.equal(best.compare, undefined);
+  assert.deepEqual(best.stats, []);
+});
+
+test("동점작이 네 편이어도 재관람을 중복 집계하지 않고 최신 기록순으로 모두 담는다", () => {
+  const movies = ["기생충", "소울", "듄", "듄: 파트 2", "미나리"].map(title => movie(title, []));
+  const logs = movies.map((film, index) => log(film.id, 5, { createdAt: `2026-11-0${index + 1}T00:00:00Z` }));
+  logs.push(log("기생충", 5, { id: "rewatch", createdAt: "2026-11-06T00:00:00Z" }));
+  logs.push(log("미나리", 4, { id: "revised", createdAt: "2026-11-07T00:00:00Z" }));
+  const { insights } = buildTasteInsights(movies, logs, "guma");
+  const best = insights.find(insight => insight.id === "best")!;
+  assert.equal(best.big, "5.0점");
+  assert.equal(best.name, "4편");
+  assert.equal(best.sentence, "별점을 남긴 5편 중 4편에 가장 높은 점수를 줬어요.");
+  assert.deepEqual(best.films.map(film => film.movie.title), ["기생충", "듄: 파트 2", "듄", "소울"]);
 });
 
 test("조사는 받침에 맞게 붙는다", () => {

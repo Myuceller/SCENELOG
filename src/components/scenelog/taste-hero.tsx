@@ -6,7 +6,7 @@ import { ArrowRight, Plus } from "lucide-react";
 import type { ArchiveMovie } from "@/lib/archive-movies";
 import { buildFigureCards } from "@/lib/figure-cards";
 import { buildTasteInsights, MIN_RATED } from "@/lib/taste-insights";
-import { latestLogs, today, type AccountId, type FilmLog } from "@/lib/scene-model";
+import { getLatestLogsByMovie, getTodayInSeoul, type AccountId, type FilmLog } from "@/lib/scene-model";
 import { GlassFigure } from "./glass-figure";
 import { TasteDetail } from "./taste-detail";
 import styles from "./taste-hero.module.css";
@@ -15,13 +15,13 @@ export function TasteHero({ movies, logs, user, isGuest, onRecord, onOpenMovie, 
   movies: ArchiveMovie[]; logs: FilmLog[]; user: AccountId; isGuest: boolean;
   onRecord: () => void; onOpenMovie: (movie: ArchiveMovie) => void; onDiary: () => void;
 }) {
-  const month = today().slice(0, 7);
+  const month = getTodayInSeoul().slice(0, 7);
   const [opened, setOpened] = useState<number | null>(null);
   const { insights, ratedCount } = useMemo(() => buildTasteInsights(movies, logs, user), [movies, logs, user]);
   const cards = useMemo(() => buildFigureCards(insights), [insights]);
   const originOf = useCallback((index: number) => document.querySelectorAll(".gf-card")[index]?.getBoundingClientRect() ?? null, []);
   const monthly = logs.filter(log => log.userId === user && log.watchedOn.startsWith(month));
-  const monthFilms = latestLogs(monthly, user).sort((a, b) => b.watchedOn.localeCompare(a.watchedOn))
+  const monthFilms = getLatestLogsByMovie(monthly, user).sort((a, b) => b.watchedOn.localeCompare(a.watchedOn))
     .flatMap(log => { const movie = movies.find(movie => movie.id === log.movieId); return movie ? [movie] : []; });
   const remaining = Math.max(0, MIN_RATED - ratedCount);
 

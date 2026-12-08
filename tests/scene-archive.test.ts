@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import { normalizeMovie, mergeMovieCatalog } from "../src/lib/archive-movies";
-import { createSeedState, latestLogs, friendIds, validState, type FilmLog } from "../src/lib/scene-model";
+import { createSeedState, getLatestLogsByMovie, getAcceptedFriendIds, isValidSampleSceneState, type FilmLog } from "../src/lib/scene-model";
 import { getPrintItems } from "../src/lib/print-sheet";
 import { fetchMovieDetail } from "../src/lib/api/movies";
 import type { Movie, MovieDetail } from "../src/types/movie";
@@ -43,8 +43,8 @@ test("다른 검색 페이지를 열어도 저장한 영화와 이미 조회한 
 
 test("재관람 후에는 최신 평가로 집계하고 원래의 날짜별 관람 기록은 보존한다", () => {
   const logs = [log(), log({ id: "log-2", rating: 4.8, createdAt: "2026-01-02T12:00:00Z" }), log({ id: "friend", userId: "gamja", rating: 2 })];
-  assert.equal(latestLogs(logs, "guma").length, 1);
-  assert.equal(latestLogs(logs, "guma")[0].rating, 4.8);
+  assert.equal(getLatestLogsByMovie(logs, "guma").length, 1);
+  assert.equal(getLatestLogsByMovie(logs, "guma")[0].rating, 4.8);
   assert.equal(logs.length, 3);
   assert.equal(logs[0].rating, null);
 });
@@ -74,17 +74,17 @@ test("별점이 없어도 직접 지정한 티어로 출력하고 자동 분류�
 
 test("기존 브라우저 기록과 새 TMDB 영화 캐시를 함께 불러올 수 있다", () => {
   const state = createSeedState();
-  assert.equal(validState(state), true);
-  assert.equal(validState({ ...state, catalog: [normalizeMovie(detail)] }), true);
-  assert.equal(validState({ ...state, catalog: [{ id: 123 }] }), false);
-  assert.equal(validState({ ...state, logs: [log({ rating: 5.1 })] }), false);
-  assert.equal(validState({ ...state, version: 999 }), false);
+  assert.equal(isValidSampleSceneState(state), true);
+  assert.equal(isValidSampleSceneState({ ...state, catalog: [normalizeMovie(detail)] }), true);
+  assert.equal(isValidSampleSceneState({ ...state, catalog: [{ id: 123 }] }), false);
+  assert.equal(isValidSampleSceneState({ ...state, logs: [log({ rating: 5.1 })] }), false);
+  assert.equal(isValidSampleSceneState({ ...state, version: 999 }), false);
 });
 
 test("친구 요청을 수락해야 친구 목록과 추천 대상에 포함된다", () => {
   const state = createSeedState();
   state.friends = [{ from: "guma", to: "momo", accepted: false }, { from: "gamja", to: "guma", accepted: true }];
-  assert.deepEqual(friendIds(state), ["gamja"]);
+  assert.deepEqual(getAcceptedFriendIds(state), ["gamja"]);
 });
 
 test("영화 상세는 동일 출처 API로 요청하고 취소 신호를 전달한다", async () => {

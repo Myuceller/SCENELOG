@@ -1,6 +1,6 @@
 import type { ArchiveMovie } from "./archive-movies";
 import { josa } from "./korean";
-import { latestLogs, type AccountId, type FilmLog, type ThemeKey } from "./scene-model";
+import { getLatestLogsByMovie, type AccountId, type FilmLog, type ThemeKey } from "./scene-model";
 import type { TasteFilm } from "./taste-profile";
 
 /** Fewer ratings than this and any "pattern" would be a coincidence. */
@@ -228,7 +228,7 @@ export const ANALYSES: InsightBuilder[] = [
 /** Every card is derived from the user's own records; a card is skipped, never faked, when the evidence is thin. */
 export function buildTasteInsights(movies: ArchiveMovie[], logs: FilmLog[], user: AccountId, analyses: InsightBuilder[] = ANALYSES) {
   const catalog = new Map(movies.map(movie => [movie.id, movie]));
-  const rated: TasteFilm[] = latestLogs(logs, user).flatMap(log => {
+  const rated: TasteFilm[] = getLatestLogsByMovie(logs, user).flatMap(log => {
     const movie = catalog.get(log.movieId);
     return movie && log.rating !== null ? [{ movie, log }] : [];
   });

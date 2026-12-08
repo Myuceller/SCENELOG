@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import type { ArchiveMovie as Movie } from "@/lib/archive-movies";
-import { friendIds, type AccountId, type SceneState } from "@/lib/scene-store";
+import { getAcceptedFriendIds, type AccountId, type SceneState } from "@/lib/scene-store";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import type { RecordEditorProps } from "./record-editor";
 import { Modal } from "./ui";
@@ -130,7 +130,7 @@ export function RecordDialog({ readOnly = false, onLogin, onClose, beforeClose, 
 }
 
 export function RecommendDialog({ movie, state, onClose, onSend }: { movie: Movie; state: SceneState; onClose: () => void; onSend: (to: AccountId[], note: string) => void }) {
-  const friends = friendIds(state);
+  const friends = getAcceptedFriendIds(state);
   const groups = state.groups.filter(g => g.members.includes(state.userId));
   const [target, setTarget] = useState(friends[0] ? `user:${friends[0]}` : groups[0] ? `group:${groups[0].id}` : "");
   const [note, setNote] = useState("");

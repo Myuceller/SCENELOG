@@ -10,7 +10,7 @@ import { movies as sampleCatalog } from "@/data/movies";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowRight, ArrowUpRight, Bookmark, BookOpen, CalendarDays, ChartPie, Check, ChevronLeft, ChevronRight, Compass, LibraryBig, List, Users, Plus, Printer, Search, SlidersHorizontal } from "lucide-react";
 import type { ArchiveMovie as Movie } from "@/lib/archive-movies";
-import { latestLogs, newId, themes, today, type FilmLog, type ThemeKey, type SceneState } from "@/lib/scene-store";
+import { getLatestLogsByMovie, newId, themes, getTodayInSeoul, type FilmLog, type ThemeKey, type SceneState } from "@/lib/scene-store";
 import { readAccountJournals } from "@/lib/account-journals";
 import { getPrintItems } from "@/lib/print-sheet";
 import { Empty, Modal } from "./ui";
@@ -68,6 +68,7 @@ function subscribeView(listener: () => void) {
 }
 function readView(): View {
   const hash = window.location.hash.slice(1);
+  if (hash === "friends/groups" || hash.startsWith("friends/groups/")) return "friends";
   return [...views.map(v => v.id), "print"].includes(hash) ? hash as View : "discover";
 }
 
@@ -134,7 +135,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
   const [picker, setPicker] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerDate, setPickerDate] = useState<string | undefined>();
-  const [month, setMonth] = useState(() => today().slice(0, 7));
+  const [month, setMonth] = useState(() => getTodayInSeoul().slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [collectionView, setCollectionView] = useState("vhs");
   const [theme, setTheme] = useState<ThemeKey>("ost");
@@ -195,7 +196,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
   </div>;
   const candidates = filter !== "all" ? movies : libraryMode === "sample" ? sampleMovies : liveMovies;
   const pickerFilms = libraryMode === "sample" ? sampleMovies.filter(m =>     (m.title + " " + m.originalTitle + " " + (m.director ?? "")).toLowerCase().includes(pickerQuery.toLowerCase())) : pickerMovies;
-  const myLogs = latestLogs(state.logs, state.userId);
+  const myLogs = getLatestLogsByMovie(state.logs, state.userId);
   const allMyLogs = state.logs.filter(l => l.userId === state.userId);
   const rated = myLogs.filter(l => l.rating !== null);
   const watchlist = state.watchlist.filter(w => w.userId === state.userId);
@@ -277,7 +278,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
         <HomeFeatures movies={movies} logs={state.logs} user={state.userId} onDiary={() => navigate("diary")} onPrint={() => navigate("print")} />
       </>}
 
-      {view === "diary" && <section className={styles.pageSection}><div className={styles.pageHeading}><div><p className={styles.eyebrow}>02 / DAYS IN FILM</p><h1>달력에 남은 <em>장면들.</em></h1><p>본 날짜에 포스터를 붙이고, 그날의 감상을 꺼내보세요.</p></div><button className={styles.blackButton} onClick={() => chooseFilm()}><Plus size={17} />관람 기록</button></div><div className={styles.calendarHeading}><div className={styles.monthTitle}><strong>{monthNumber.toString().padStart(2, "0")}</strong><span>{year}<br />MY FILM DIARY</span></div><div className={styles.monthActions}><span>이번 달 {monthLogs.length}회 관람</span><button aria-label="이전 달" className={styles.iconButton} onClick={() => shiftMonth(-1)}><ChevronLeft size={20} /></button><button className={styles.outlineButton} onClick={() => setMonth(today().slice(0, 7))}>이번 달</button><button aria-label="다음 달" className={styles.iconButton} onClick={() => shiftMonth(1)}><ChevronRight size={20} /></button></div></div><FilmCalendar month={month} logs={state.logs} movies={movies} user={state.userId} covers={state.calendarCovers?.[state.userId]} onDay={setSelectedDay} /><p className={styles.helper}>날짜를 눌러 기록을 보거나 대표 포스터를 선택하세요. 관람일이 없는 영화는 컬렉션에 보관돼요.</p></section>}
+      {view === "diary" && <section className={styles.pageSection}><div className={styles.pageHeading}><div><p className={styles.eyebrow}>02 / DAYS IN FILM</p><h1>달력에 남은 <em>장면들.</em></h1><p>본 날짜에 포스터를 붙이고, 그날의 감상을 꺼내보세요.</p></div><button className={styles.blackButton} onClick={() => chooseFilm()}><Plus size={17} />관람 기록</button></div><div className={styles.calendarHeading}><div className={styles.monthTitle}><strong>{monthNumber.toString().padStart(2, "0")}</strong><span>{year}<br />MY FILM DIARY</span></div><div className={styles.monthActions}><span>이번 달 {monthLogs.length}회 관람</span><button aria-label="이전 달" className={styles.iconButton} onClick={() => shiftMonth(-1)}><ChevronLeft size={20} /></button><button className={styles.outlineButton} onClick={() => setMonth(getTodayInSeoul().slice(0, 7))}>이번 달</button><button aria-label="다음 달" className={styles.iconButton} onClick={() => shiftMonth(1)}><ChevronRight size={20} /></button></div></div><FilmCalendar month={month} logs={state.logs} movies={movies} user={state.userId} covers={state.calendarCovers?.[state.userId]} onDay={setSelectedDay} /><p className={styles.helper}>날짜를 눌러 기록을 보거나 대표 포스터를 선택하세요. 관람일이 없는 영화는 컬렉션에 보관돼요.</p></section>}
 
       {view === "collection" && <section className={styles.pageSection}><div className={styles.pageHeading}><div><p className={styles.eyebrow}>03 / COLLECTED BY {accountName.toUpperCase()}</p><h1>나의 영화 <em>컬렉션.</em></h1><p>좋아하는 만큼, 나만의 순서로. {myLogs.length}편의 취향이 모였어요.</p></div></div><div className={styles.collectionToolbar}><Segmented label="컬렉션 보기" items={[{ id: "vhs", label: "기록", icon: List }, { id: "lists", label: "내 리스트", icon: LibraryBig }, { id: "diary", label: "다이어리", icon: BookOpen }, { id: "tier", label: "티어", icon: SlidersHorizontal }]} value={collectionView} onChange={setCollectionView} /></div>
         {collectionView === "lists" && <FilmLists key={state.userId} userId={state.userId} watchedMovies={movies.filter(movie => myLogs.some(log => log.movieId === movie.id))} watchedLogs={myLogs} onOpen={movie => openMovie(movie)} />}
@@ -314,7 +315,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
         state={state}
         onSave={saveLog}
         onRecommend={() => navigate("friends")}
-        onRewatch={() => setSelectedRecord({ movie: selectedRecord.movie, date: today() })}
+        onRewatch={() => setSelectedRecord({ movie: selectedRecord.movie, date: getTodayInSeoul() })}
         onComment={(body, spoiler) => update(archive => ({
           ...archive,
           comments: [...archive.comments, {
@@ -331,6 +332,6 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
       />
     )}
     {loginPrompt && <Modal title="로그인하고 기록을 남겨보세요" onClose={() => setLoginPrompt(null)}><LoginForm onSuccess={() => setLoginPrompt(null)} /></Modal>}
-    {selectedDay && <Modal title={`${Number(selectedDay.slice(5, 7))}월 ${Number(selectedDay.slice(8))}일의 장면`} onClose={() => setSelectedDay(null)}><DayRecords date={selectedDay} logs={state.logs} movies={movies} user={state.userId} covers={state.calendarCovers?.[state.userId]} onCover={logId => update(s => ({ ...s, calendarCovers: { ...s.calendarCovers, [s.userId]: { ...s.calendarCovers?.[s.userId], [selectedDay]: logId } } }))} onOpen={(movie, log) => { setSelectedDay(null); openMovie(movie, log); }} />{selectedDayLogs.length === 0 && <Empty title="아직 붙이지 않은 포스터">이날 본 영화가 있다면 기록해 보세요.</Empty>}<button className={`${styles.blackButton} ${styles.dayAction}`} disabled={selectedDay > today()} onClick={() => { chooseFilm(selectedDay); setSelectedDay(null); }}><Plus size={17} />{selectedDay > today() ? "관람 후에 기록할 수 있어요" : "이 날짜에 영화 기록"}</button></Modal>}
+    {selectedDay && <Modal title={`${Number(selectedDay.slice(5, 7))}월 ${Number(selectedDay.slice(8))}일의 장면`} onClose={() => setSelectedDay(null)}><DayRecords date={selectedDay} logs={state.logs} movies={movies} user={state.userId} covers={state.calendarCovers?.[state.userId]} onCover={logId => update(s => ({ ...s, calendarCovers: { ...s.calendarCovers, [s.userId]: { ...s.calendarCovers?.[s.userId], [selectedDay]: logId } } }))} onOpen={(movie, log) => { setSelectedDay(null); openMovie(movie, log); }} />{selectedDayLogs.length === 0 && <Empty title="아직 붙이지 않은 포스터">이날 본 영화가 있다면 기록해 보세요.</Empty>}<button className={`${styles.blackButton} ${styles.dayAction}`} disabled={selectedDay > getTodayInSeoul()} onClick={() => { chooseFilm(selectedDay); setSelectedDay(null); }}><Plus size={17} />{selectedDay > getTodayInSeoul() ? "관람 후에 기록할 수 있어요" : "이 날짜에 영화 기록"}</button></Modal>}
   </div>;
 }

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --conditions=react-server --import tsx --test tests/*.test.ts",
+    "test": "node --conditions=react-server --import tsx --test --test-concurrency=2 tests/*.test.ts",
     "db:check": "node --conditions=react-server --import tsx scripts/db.ts check",
     "db:migrate": "node --conditions=react-server --import tsx scripts/db.ts migrate",
     "storage:setup": "node --conditions=react-server --import tsx scripts/setup-profile-storage.ts",

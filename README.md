@@ -240,6 +240,8 @@ app/api/movies → server/movies → server/tmdb → TMDB
 
 ## 개발 규칙
 
+변수·함수 명명, 코드 배치, 책임 분리와 검증 기준은 [코드 컨벤션](docs/code-conventions.md)을 따릅니다. 기존 개선 지점은 [가독성 점검](docs/readability-audit-2026-12-08.md)에 정리했습니다.
+
 - 파일명은 `movie-card.tsx`처럼 kebab-case, 컴포넌트 이름은 `MovieCard`처럼 PascalCase를 사용합니다.
 - 내부 경로는 `@/components/...`, `@/server/...` 별칭을 사용합니다.
 - 서버 코드는 `server-only`를 선언합니다. 클라이언트에서 필요한 타입은 `types`에서 가져옵니다.

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { applyMigrations, loadMigrations } from '../src/server/db/migrate';
 import type { DatabasePool } from '../src/server/db/pool';
 import { createListRepository } from '../src/server/film-lists/repository';
-import { listContent } from '../src/server/film-lists/schema';
+import { filmListContentSchema } from '../src/server/film-lists/schema';
 import { ApiError } from '../src/server/http/errors';
 import { normalizeMovie } from '../src/lib/archive-movies';
 import { movies } from '../src/data/movies';
@@ -13,12 +13,12 @@ import type { FilmListContent } from '../src/types/film-list';
 const content: FilmListContent={title:'감성 충만',description:'추천 영화',visibility:'private',items:[{movie:normalizeMovie(movies[0]),note:'추천 이유'}]};
 const denied=(e:unknown)=>e instanceof ApiError&&[404,409].includes(e.status);
 test('list validation rejects duplicate films and blank titles without a movie-count limit',()=>{
-  assert.equal(listContent.safeParse(content).success,true);
-  assert.equal(listContent.safeParse({...content,title:'  '}).success,false);
-  assert.equal(listContent.safeParse({...content,items:[...content.items,...content.items]}).success,false);
+  assert.equal(filmListContentSchema.safeParse(content).success,true);
+  assert.equal(filmListContentSchema.safeParse({...content,title:'  '}).success,false);
+  assert.equal(filmListContentSchema.safeParse({...content,items:[...content.items,...content.items]}).success,false);
   const items=Array.from({length:1001},(_,i)=>({...content.items[0],movie:{...content.items[0].movie,id:`many-${i}`}}));
-  assert.equal(listContent.safeParse({...content,items}).success,true);
-  assert.equal(listContent.safeParse({...content,visibility:'everyone'}).success,false);
+  assert.equal(filmListContentSchema.safeParse({...content,items}).success,true);
+  assert.equal(filmListContentSchema.safeParse({...content,visibility:'everyone'}).success,false);
 });
 test('lists persist independently and enforce owner, friendship, public and revision rules',async t=>{
   const engine=new PGlite();t.after(()=>engine.close());

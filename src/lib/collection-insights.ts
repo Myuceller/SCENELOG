@@ -1,10 +1,10 @@
 import type { ArchiveMovie } from "./archive-movies";
-import { latestLogs, type AccountId, type FilmLog } from "./scene-model";
+import { getLatestLogsByMovie, type AccountId, type FilmLog } from "./scene-model";
 
 export function ratingPeers(movies: ArchiveMovie[], logs: FilmLog[], user: AccountId, currentMovieId: string, rating: number | null) {
   if (rating === null || !Number.isFinite(rating)) return [];
   const catalog = new Map(movies.map(movie => [movie.id, movie]));
-  return latestLogs(logs, user)
+  return getLatestLogsByMovie(logs, user)
     .filter(log => log.movieId !== currentMovieId && log.rating !== null && Math.round(log.rating * 10) === Math.round(rating * 10))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .flatMap(log => { const movie = catalog.get(log.movieId); return movie ? [{ movie, log }] : []; });
@@ -22,7 +22,7 @@ export function viewingArchive(movies: ArchiveMovie[], logs: FilmLog[], user: Ac
     groups.set(log.movieId, entries);
   }
   return [...groups].map(([movieId, entries]) => {
-    // As in latestLogs, the last stored record wins if creation times are identical.
+    // As in getLatestLogsByMovie, the last stored record wins if creation times are identical.
     const latestRecorded = entries.reduce((latest, entry) => entry.createdAt >= latest.createdAt ? entry : latest);
     // Unknown viewing dates stay last. Never present the creation date as a viewing date.
     const ordered = entries.sort((a, b) => b.watchedOn.localeCompare(a.watchedOn) || b.createdAt.localeCompare(a.createdAt));

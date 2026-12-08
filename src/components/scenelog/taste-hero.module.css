@@ -22,3 +22,12 @@
   .monthLink { justify-content:center; }
 }
 @media(prefers-reduced-motion:reduce) { .primary,.miniShelf>img { transition:none; } }
+.sampleCard { box-sizing:border-box; width:min(100%,340px); padding:clamp(20px,4vw,30px); border-radius:24px; background:#fff; color:var(--ink); box-shadow:0 12px 40px -24px #37345e70; word-break:keep-all; }
+.sampleLabel { margin:0; color:#6c647d; font-size:var(--fs-13); font-weight:650; }
+.sampleCard h2 { margin:10px 0 18px; font-size:clamp(22px,4vw,29px); line-height:1.2; letter-spacing:-.04em; }
+.sampleRatings { display:flex; gap:26px; margin:0; }
+.sampleRatings dt { color:#625e68; font-size:var(--fs-13); }
+.sampleRatings dd { margin:3px 0 0; font-size:21px; font-weight:750; }
+.sampleRatings > :first-child dd { color:var(--accent); }
+.sampleHint { margin:18px 0 12px; color:#625e68; font-size:var(--fs-14); line-height:1.5; }
+.sampleCard .primary { width:100%; height:44px; padding:0 14px; font-size:var(--fs-14); }

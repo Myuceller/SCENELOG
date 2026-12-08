@@ -52,7 +52,7 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
   }
   const stage = new ElementStub();
   const document = Object.assign(new EventTargetStub(), {
-    hidden: false, head: new ElementStub(), createElement: () => new ElementStub(), getElementById: () => null,
+    hidden: false, head: new ElementStub(), createElement: () => new ElementStub(), getElementById: () => null, querySelector: () => null,
   });
   const observers: { callback: (entries: { isIntersecting: boolean }[]) => void; disconnected: boolean }[] = [];
   class IntersectionObserverStub {
@@ -85,6 +85,7 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
   const canvas = stage.children[0];
   return {
     handle, canvas, document, window, observers, toggles, shaderValues, handPoseUploads,
+    moveOverFigure() { stage.emit("pointermove", { pointerType: "mouse", clientX: 660, clientY: 240 }); },
     visible(value: boolean) { observers[0].callback([{ isIntersecting: value }]); },
     tick(time: number) { now = time; const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(time)); },
     stats: () => ({ draws, pending: frames.size, released, deletedBuffers, deletedPrograms, deletedShaders }),
@@ -110,33 +111,58 @@ for (const { name, options, expected } of resolutionCases) {
 }
 
 for (const refreshHz of [60, 90, 120, 144]) {
-  test(`the visible figure averages 60 fps on a ${refreshHz} Hz display, including its idle animation`, () => {
+  test(`the idle figure sleeps and follows the pointer at 60 fps on a ${refreshHz} Hz display`, () => {
     const figure = renderer();
     figure.visible(true);
-    for (let frame = 0; frame < refreshHz; frame++) figure.tick(frame * 1000 / refreshHz);
-    assert.equal(figure.stats().draws, 60);
-    figure.handle!.open();
-    for (let frame = refreshHz; frame < 2 * refreshHz; frame++) figure.tick(frame * 1000 / refreshHz);
-    assert.equal(figure.stats().draws, 120);
+    for (let frame = 0; frame < refreshHz; frame++) {
+      figure.window.emit("pointermove", { pointerType: "mouse", clientX: 0, clientY: 0 });
+      figure.tick(frame * 1000 / refreshHz);
+    }
+    assert.equal(figure.stats().draws, 1);
+    assert.equal(figure.stats().pending, 0);
+    for (let frame = refreshHz; frame < 2 * refreshHz; frame++) {
+      figure.moveOverFigure();
+      figure.tick(frame * 1000 / refreshHz);
+    }
+    assert.equal(figure.stats().draws, 61);
     figure.handle!.destroy();
   });
 }
 
-test("reduced motion keeps the idle and interaction caps, and cards still open and close", () => {
-  const r = renderer({ reducedMotion: true });
-  r.visible(true);
-  for (let frame = 0; frame < 120; frame++) r.tick(frame * 1000 / 120);
-  assert.ok(r.stats().draws >= 14 && r.stats().draws <= 16);
-  const before = r.stats().draws;
-  r.handle!.open();
-  for (let frame = 120; frame < 240; frame++) r.tick(frame * 1000 / 120);
-  assert.ok(r.stats().draws - before >= 28 && r.stats().draws - before <= 31);
-  assert.equal(r.handle!.isOpen(), true);
-  assert.ok(r.toggles.includes(true));
-  r.handle!.close(); r.tick(2100);
-  assert.equal(r.handle!.isOpen(), false);
-  assert.equal(r.toggles.at(-1), false);
-  r.handle!.destroy();
+test("reading the preview stops rendering, and closing it allows the next gesture", () => {
+  const figure = renderer();
+  figure.visible(true);
+  figure.tick(0);
+  figure.handle!.open();
+  figure.tick(100);
+  assert.equal(figure.toggles.at(-1), true);
+  const drawsAtOpen = figure.stats().draws;
+  for (let frame = 1; frame <= 60; frame++) {
+    figure.moveOverFigure();
+    figure.tick(100 + frame * 1000 / 60);
+  }
+  assert.equal(figure.stats().draws, drawsAtOpen);
+  assert.equal(figure.stats().pending, 0);
+  figure.handle!.close();
+  figure.tick(1200);
+  assert.equal(figure.toggles.at(-1), false);
+  figure.handle!.pushGlasses("side");
+  figure.tick(1250);
+  assert.ok(figure.shaderValues.get("uHand")! > 0);
+  figure.handle!.destroy();
+});
+
+test("reduced motion caps pointer tracking at 30 fps and stops when the figure settles", () => {
+  const figure = renderer({ reducedMotion: true });
+  figure.visible(true);
+  for (let frame = 0; frame < 120; frame++) {
+    figure.moveOverFigure();
+    figure.tick(frame * 1000 / 120);
+  }
+  assert.equal(figure.stats().draws, 30);
+  for (let frame = 120; frame < 245; frame++) figure.tick(frame * 1000 / 120);
+  assert.equal(figure.stats().pending, 0);
+  figure.handle!.destroy();
 });
 
 test("the hand reaches the frame, lifts it and returns, with the extra bounce disabled for reduced motion", () => {
@@ -204,6 +230,7 @@ test("a slow device keeps full detail at 30 fps, then retries 60 fps after susta
   function advanceFrames(count: number, refreshHz: number) {
     const drawsBefore = figure.stats().draws;
     for (let frame = 0; frame < count; frame++) {
+      figure.moveOverFigure();
       figure.tick(now);
       now += 1000 / refreshHz;
     }
@@ -221,9 +248,9 @@ test("if 30 fps also misses its budget, the renderer reduces the actual canvas r
   const figure = renderer();
   figure.visible(true);
   const initialArea = figure.canvas.width * figure.canvas.height;
-  for (let frame = 0; frame < 24; frame++) figure.tick(frame * 100);
+  for (let frame = 0; frame < 24; frame++) { figure.moveOverFigure(); figure.tick(frame * 100); }
   assert.equal(figure.canvas.width * figure.canvas.height, initialArea);
-  for (let frame = 24; frame < 48; frame++) figure.tick(frame * 100);
+  for (let frame = 24; frame < 48; frame++) { figure.moveOverFigure(); figure.tick(frame * 100); }
   assert.ok(figure.canvas.width * figure.canvas.height < initialArea * 0.75);
   figure.handle!.destroy();
 });

@@ -72,7 +72,8 @@
     var listeners = [], observers = [], dead = false;
     function on(t, type, fn, o) { t.addEventListener(type, fn, o); listeners.push([t, type, fn, o]); }
     var fig = { yaw: 0, pitch: 0, vy: 0, vp: 0, ty: 0, tp: 0, pulse: 0, last: -1e9, used: false, slide: 0.9, gestureElapsedSeconds: -1, initialSlide: 0, contactSlide: 0, mode: 'side', queue: null, taps: 0, lastTap: -1e9 };
-    function nod() { fig.vp -= 5.5; fig.pulse = 1; }
+    function pulse() { fig.pulse = 1; fig.last = performance.now(); kick(); }
+    function nod() { fig.vp -= 5.5; pulse(); }
 
     var gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'default' });
     if (!gl) { hint.hidden = true; canvas.style.background = 'linear-gradient(180deg,#ebe8fb,#cfd5f8)'; return null; }
@@ -344,6 +345,7 @@
       shift0 = (opts.offsetX || 0) * aspectRatio;
       shift = shift0;
       setHint();
+      kick();
     }
     function setHint() {
       var open = deck && deck.open;
@@ -383,6 +385,7 @@
       fig.initialSlide = fig.slide;
       fig.contactSlide = Math.max(fig.slide, 0.6);
       fig.queue = null;
+      kick();
     }
     function ease(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
     function add(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
@@ -469,6 +472,13 @@
         (m.lines || []).slice(0, 4).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
         el.appendChild(sm); el.appendChild(bb); el.appendChild(ul); ring.appendChild(el); deck.els.push(el);
       });
+      if (deck.open) kick();
+    }
+    function setDeckOpen(open) {
+      if (deck.open === open) return;
+      deck.open = open;
+      deck.pull = 0;
+      kick();
     }
     setCards(opts.cards || SAMPLE_CARDS);
     function onHead(cx, cy) { var g = glassesAt(); return Math.hypot(cx - g.x, cy - (g.y - 0.12 * g.u)) < 0.5 * g.u; }
@@ -476,7 +486,7 @@
     function updateCards(dt) {
       if (!deck.open && deck.t === 0 && deck.was === false) return;
       var N = deck.els.length, i, wide = stage.clientWidth > 700;
-      deck.t = Math.max(0, Math.min(1, deck.t + (deck.open ? dt / 1.1 : -dt / 0.6)));
+      deck.t = N ? Math.max(0, Math.min(1, deck.t + (deck.open ? dt / 1.1 : -dt / 0.6))) : 0;
       var k = ease(deck.t);
       shift = shift0 * (1 - k);                        // the figure slides to the centre while the cards are out
       if (deck.was !== deck.open) {
@@ -521,15 +531,15 @@
       fig.ty = Math.max(-1, Math.min(1, nx)) * 0.85;
       fig.tp = -Math.max(-1, Math.min(1, ny)) * 0.5;
       fig.last = performance.now();
+      kick();
       if (!fig.used) { fig.used = true; hint.classList.add('is-used'); }
     }
-    on(window, 'pointermove', function (e) {
+    on(stage, 'pointermove', function (e) {
+      if (deck.open && !deck.els.length) return;
       if (!visible || document.hidden || e.pointerType === 'touch') return;
       aim(e.clientX, e.clientY);
       stage.style.cursor = onGlasses(e.clientX, e.clientY) ? 'pointer' : '';
     }, { passive: true });
-    on(window, 'touchstart', function (e) { var t = e.touches[0]; if (t) aim(t.clientX, t.clientY); }, { passive: true });
-    on(window, 'touchmove', function (e) { var t = e.touches[0]; if (t) aim(t.clientX, t.clientY); }, { passive: true });
     var press = null;
     on(window, 'pointerdown', function (e) {
       if (!stage.contains(e.target) || e.target.closest('button, a, input, textarea, select')) return;
@@ -539,6 +549,8 @@
     on(window, 'pointermove', function (e) {
       if (!press || !deck.open) return;
       var dx = e.clientX - press.lx, dy = e.clientY - press.ly, now = performance.now();
+      fig.last = now;
+      kick();
       press.vy = press.vy * 0.5 + dy / Math.max(1, now - press.t) * 0.5; press.t = now;
       press.lx = e.clientX; press.ly = e.clientY; press.moved += Math.abs(dx) + Math.abs(dy);
       if (!press.axis && press.moved > 10) press.axis = Math.abs(e.clientY - press.y) > Math.abs(e.clientX - press.x) ? 'y' : 'x';
@@ -548,16 +560,16 @@
     on(window, 'pointerup', function (e) {
       var p = press; press = null;
       if (!p) return;
-      if (p.axis === 'y' && deck.open && (deck.pull > 90 || (p.vy > 0.8 && deck.pull > 30))) { deck.open = false; return; }   // pulled down far or fast: fling the cards away
+      if (p.axis === 'y' && deck.open && (deck.pull > 90 || (p.vy > 0.8 && deck.pull > 30))) { setDeckOpen(false); return; }   // pulled down far or fast: fling the cards away
       if (p.moved > 8) return;                                                             // that was a drag, not a tap
       var ce = deck.open && e.target.closest ? e.target.closest('.gf-card') : null;
       if (ce) { if (opts.onCardClick) opts.onCardClick(deck.els.indexOf(ce)); return; }       // tap a card
       if (onGlasses(e.clientX, e.clientY)) { pushGlasses(performance.now()); return; }     // tap the glasses: the hand pushes them up
-      if (onHead(e.clientX, e.clientY) && !deck.open) { deck.open = true; deck.pull = 0; } // tap the head: cards rise
-      fig.pulse = 1;                                                                       // and the brain lights up
+      if (onHead(e.clientX, e.clientY)) setDeckOpen(true);
+      pulse();
     }, { passive: true });
     on(window, 'pointercancel', function () { press = null; }, { passive: true });
-    on(window, 'keydown', function (e) { if (e.key === 'Escape') deck.open = false; });
+    on(window, 'keydown', function (e) { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setDeckOpen(false); });
 
     /* ---------- loop ---------- */
     var visible = !window.IntersectionObserver, running = false, raf = 0;
@@ -605,8 +617,7 @@
 
     function frame(now) {
       if (dead || !visible || document.hidden) { stop(); return; }
-      var idle = !deck.open && deck.t <= 0 && fig.gestureElapsedSeconds < 0 && now - fig.last > 3000;
-      var targetFps = reduce && idle ? 15 : supportedFps;
+      var targetFps = supportedFps;
       var intervalMs = 1000 / targetFps;
       if (scheduledFps !== targetFps) {
         scheduledFps = targetFps;
@@ -626,11 +637,6 @@
       lastDrawMs = now;
       var time = now / 1000;
 
-      // idle: after 3s without input, look around slowly
-      if (now - fig.last > 3000 && !reduce) {
-        fig.ty = Math.sin(time * 0.45) * 0.42 + Math.sin(time * 0.17) * 0.12;
-        fig.tp = Math.sin(time * 0.31) * 0.10 - 0.02;
-      }
       // glasses slip down slowly; the gesture pushes them back up
       var hand = 0;
       if (fig.gestureElapsedSeconds >= 0) {
@@ -690,18 +696,24 @@
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       adaptToFrameTime(now, elapsedMs, intervalMs);
-      raf = requestAnimationFrame(frame);
+      var deckInTransition = deck.els.length > 0 && deck.t !== (deck.open ? 1 : 0);
+      var readingPreview = deck.open && !deck.els.length;
+      if (!readingPreview && (deckInTransition || fig.gestureElapsedSeconds >= 0 || now - fig.last < 1000)) {
+        raf = requestAnimationFrame(frame);
+      } else {
+        stop();
+      }
     }
     kick();
 
     return {
-      open: function () { deck.open = true; deck.pull = 0; },
-      close: function () { deck.open = false; },
+      open: function () { setDeckOpen(true); },
+      close: function () { setDeckOpen(false); },
       isOpen: function () { return deck.open; },
       setCards: setCards,
       pushGlasses: function (mode) { if (fig.gestureElapsedSeconds < 0) startGesture(mode === 'middle' ? 'mid' : 'side'); },
       nod: nod,
-      pulse: function () { fig.pulse = 1; },
+      pulse: pulse,
       destroy: function () {
         dead = true;
         stop();

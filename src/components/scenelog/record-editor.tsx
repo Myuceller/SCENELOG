@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { AlignLeft, CalendarDays, Check, ChevronDown, Frame, Music2, Plus, X } from "lucide-react";
 import type { ArchiveMovie as Movie } from "@/lib/archive-movies";
-import { latestLogs, newId, themes, today, type FilmLog, type SceneState, type ThemeKey, type Tier } from "@/lib/scene-store";
+import { getLatestLogsByMovie, newId, themes, getTodayInSeoul, type FilmLog, type SceneState, type ThemeKey, type Tier } from "@/lib/scene-store";
 import { createRecordDraft, hasRecordDraftChanges, type RecordDraft } from "@/lib/record-draft";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import { Discussion } from "./ui";
@@ -85,7 +85,7 @@ export function RecordEditor(props: GuardedEditorProps) {
 }
 
 function RecordForm({ movie, movies, personal = false, saving = false, saveError, entry, initialDate, state, onSave, onRewatch, onComment, dirtyRef }: GuardedEditorProps) {
-  const [initialDraft] = useState(() => createRecordDraft(entry, initialDate ?? today()));
+  const [initialDraft] = useState(() => createRecordDraft(entry, initialDate ?? getTodayInSeoul()));
   const [draft, setDraft] = useState(initialDraft);
   const { rating, unrated, watchedOn, review, themes: themeScores, spoiler, tier } = draft;
   const hasChanges = hasRecordDraftChanges(initialDraft, draft);
@@ -118,7 +118,7 @@ function RecordForm({ movie, movies, personal = false, saving = false, saveError
 
   const [tab, setTab] = useState("record");
   const history = state.logs.filter(l => l.userId === state.userId && l.movieId === movie.id);
-  const savedEntry = entry ?? latestLogs(history, state.userId)[0];
+  const savedEntry = entry ?? getLatestLogsByMovie(history, state.userId)[0];
   const hasRating = savedEntry != null && savedEntry.rating !== null;
   return <>
     <div className={styles.tabs}><button className={tab === "record" ? styles.activeTab : ""} onClick={() => setTab("record")}>나의 기록</button>{!personal && <button className={tab === "talk" ? styles.activeTab : ""} onClick={() => setTab("talk")}>영화 이야기 <small>{state.comments.filter(c => c.scope === "public" && c.movieId === movie.id).length}</small></button>}</div>
@@ -129,7 +129,7 @@ function RecordForm({ movie, movies, personal = false, saving = false, saveError
       </div></div><label className={design.later}><span>별점은 나중에</span><input type="checkbox" role="switch" checked={unrated} onChange={e => updateDraft({ unrated: e.target.checked })} /><i aria-hidden="true" /></label></div>
       <PrecisionRating value={rating ?? 0} onChange={rating => updateDraft({ rating })} unselected={rating === null || unrated} disabled={unrated} />
       <RatingComparison movies={movies} logs={state.logs} user={state.userId} movieId={movie.id} rating={unrated ? null : rating} />
-      <div className={design.fields}><div className={design.field}><span className={design.fieldLabel}>관람일</span><WatchedDate value={watchedOn} max={today()} onChange={watchedOn => updateDraft({ watchedOn })} /></div><div className={design.field}><span className={design.fieldLabel}>나의 티어</span><TierMenu value={tier} onChange={tier => updateDraft({ tier })} /></div></div>
+      <div className={design.fields}><div className={design.field}><span className={design.fieldLabel}>관람일</span><WatchedDate value={watchedOn} max={getTodayInSeoul()} onChange={watchedOn => updateDraft({ watchedOn })} /></div><div className={design.field}><span className={design.fieldLabel}>나의 티어</span><TierMenu value={tier} onChange={tier => updateDraft({ tier })} /></div></div>
       <label className={design.field}><span className={design.fieldLabel}>기억하고 싶은 이야기</span><textarea className={design.textarea} aria-label="리뷰" value={review} onChange={e => updateDraft({ review: e.target.value })} maxLength={5000} placeholder="어떤 장면이 오래 남았나요?" rows={4} /></label>
       <label className={design.switchRow}><span>리뷰에 스포일러가 있어요</span><input type="checkbox" role="switch" checked={spoiler} onChange={e => updateDraft({ spoiler: e.target.checked })} /><i aria-hidden="true" /></label>
       <details className={design.themeDetails} open><summary>장면을 더 자세히 <small>선택</small><ChevronDown size={18} /></summary><p>음악, 화면, 이야기를 따로 평가해요.</p><div className={design.themeRows}>{themes.map(t => {

@@ -1,5 +1,5 @@
 .form { display:grid; gap:22px; }
-.avatarEditor { display:grid; gap:14px; margin-bottom:26px; }
+.avatarEditor { display:grid; gap:14px; margin-bottom:22px; }
 .avatarRow { display:flex; align-items:center; gap:18px; }
 .photoActions { display:flex; flex-wrap:wrap; gap:8px; }
 .photoActions button { display:flex; align-items:center; gap:6px; min-height:40px; padding:8px 14px; border:0; border-radius:999px; background:var(--soft,#f2f2f4); color:#555; font:inherit; font-size:13px; cursor:pointer; }
@@ -9,13 +9,14 @@
 .name input { width:100%; border:1px solid #dcdce2; border-radius:12px; padding:13px 14px; font:inherit; font-weight:400; background:#fff; color:#222; }
 .sharing { min-width:0; padding:0; margin:0; border:0; }
 .sharing legend { padding:0; margin-bottom:12px; font-size:14px; font-weight:600; }
-.visibilityOptions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
-.visibilityOption { display:flex; align-items:flex-start; gap:10px; padding:16px; border:1px solid #dcdce2; border-radius:14px; cursor:pointer; }
-.visibilityOption:has(input:checked) { border-color:var(--ink,#222); background:var(--soft,#f2f2f4); }
-.visibilityOption input { accent-color:var(--ink,#222); margin:2px 0 0; flex-shrink:0; }
-.visibilityOption strong { display:block; font-size:14px; }
-.visibilityOption small { display:block; margin-top:6px; color:#777; font-size:12px; line-height:1.6; }
-@media(max-width:600px) { .visibilityOptions { grid-template-columns:1fr; }.visibilityOption { padding:14px; } }
+.visibilityIntro { margin:-4px 0 14px; color:#777781; font-size:12px; line-height:1.6; }
+.visibilityOptions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding:4px; border-radius:12px; background:#f2f2f5; }
+.visibilityOption { display:flex; align-items:center; justify-content:center; min-height:42px; padding:8px 6px; border-radius:9px; color:#70707a; font-size:13px; text-align:center; cursor:pointer; }
+.visibilityOption:has(input:checked) { background:#fff; color:#222228; font-weight:600; box-shadow:0 1px 4px #0000000d; }
+.visibilityOption input { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); }
+.visibilityOption:has(input:focus-visible) { outline:2px solid #e84b29; outline-offset:2px; }
+.visibilityDescription { min-height:20px; margin:10px 2px 0; color:#777781; font-size:12px; line-height:1.6; }
+@media(max-width:380px) { .visibilityOption { font-size:12px; } }
 .save { justify-self:end; min-width:100px; min-height:44px; border:0; border-radius:999px; background:var(--ink,#222); color:#fff; padding:12px 22px; font:inherit; font-size:14px; cursor:pointer; }
 .save:disabled { opacity:.4; cursor:default; }
 .form input:focus-visible,.form button:focus-visible { outline:2px solid #e84b29; outline-offset:4px; }

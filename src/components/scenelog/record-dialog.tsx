@@ -80,7 +80,8 @@ function Description({ text }: { text: string }) {
   </div>;
 }
 
-export function RecordDialog({ movie, movies, personal = false, saving = false, saveError, entry, initialDate, state, onSave, onClose, onRecommend, onRewatch, onComment }: {
+export function RecordDialog({ readOnly = false, onLogin, movie, movies, personal = false, saving = false, saveError, entry, initialDate, state, onSave, onClose, onRecommend, onRewatch, onComment }: {
+  readOnly?: boolean; onLogin?: () => void;
   movie: Movie; movies: Movie[]; personal?: boolean; saving?: boolean; saveError?: string | null; entry?: FilmLog; initialDate?: string; state: SceneState; onSave: (log: FilmLog) => void;
   onClose: () => void; onRecommend: () => void; onRewatch: () => void;
   onComment: (body: string, spoiler: boolean) => void;
@@ -103,6 +104,7 @@ export function RecordDialog({ movie, movies, personal = false, saving = false, 
         {!personal && <div className={styles.buttonRow}><button type="button" className={styles.outlineButton} onClick={onRecommend}><Send size={15} /> 친구에게 추천</button></div>}
       </div>
     </div>
+    {readOnly ? <div className={styles.guestNotice}><p>이 영화에 대한 별점과 감상을 남겨보세요.</p><button className={styles.blackButton} onClick={onLogin}>로그인하고 기록하기</button></div> : <>
     <div className={styles.tabs}><button className={tab === "record" ? styles.activeTab : ""} onClick={() => setTab("record")}>나의 기록</button>{!personal && <button className={tab === "talk" ? styles.activeTab : ""} onClick={() => setTab("talk")}>영화 이야기 <small>{state.comments.filter(c => c.scope === "public" && c.movieId === movie.id).length}</small></button>}</div>
     {tab === "record" ? <form className={styles.recordForm} onSubmit={e => { e.preventDefault(); onSave({ id: entry?.id ?? newId(), userId: state.userId, movieId: movie.id, rating: unrated ? null : rating, watchedOn: date, review: review.trim(), themes: themeScores, tier: tier || undefined, spoiler, createdAt: entry?.createdAt ?? new Date().toISOString() }); }}>
       <div className={design.ratingHeading}><h3>이 영화, 어땠나요?</h3><label className={design.later}><span>별점은 나중에</span><input type="checkbox" role="switch" checked={unrated} onChange={e => setUnrated(e.target.checked)} /><i aria-hidden="true" /></label></div>
@@ -123,6 +125,7 @@ export function RecordDialog({ movie, movies, personal = false, saving = false, 
       {saveError && <p role="alert">{saveError}</p>}
       <button className={`${styles.blackButton} ${design.submit}`} type="submit" disabled={saving}><Check size={18} />{saving ? "저장 중…" : entry ? "기록 수정하기" : "나의 장면으로 저장"}</button>
     </form> : <Discussion comments={state.comments.filter(c => c.scope === "public" && c.movieId === movie.id)} onSubmit={onComment} />}
+    </>}
   </Modal>;
 }
 

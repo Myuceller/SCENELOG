@@ -12,7 +12,7 @@ export function Avatar({ id, small = false }: { id: AccountId; small?: boolean }
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className={styles.empty}><span>＋</span><h3>{title}</h3>{children && <p>{children}</p>}</div>;
 }
-export function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide = false, beforeClose }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; beforeClose?: () => boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const timer = useRef<number | null>(null);
@@ -20,11 +20,11 @@ export function Modal({ title, children, onClose, wide = false }: { title: strin
   useEffect(() => { const el = ref.current; el?.showModal(); el?.querySelector<HTMLElement>("[data-modal-title]")?.focus({ preventScroll: true }); return () => { el?.close(); if (timer.current !== null) window.clearTimeout(timer.current); }; }, []);
   // Play the slide-down before the parent unmounts the dialog.
   const close = useCallback(() => {
-    if (timer.current !== null) return;
+    if (timer.current !== null || beforeClose?.() === false) return;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     setClosing(true);
     timer.current = window.setTimeout(onClose, still ? 0 : 220);
-  }, [onClose]);
+  }, [onClose, beforeClose]);
   return <dialog ref={ref} className={`${styles.dialog} ${wide ? styles.wideDialog : ""}`} data-closing={closing || undefined} aria-labelledby={titleId} onCancel={e => { e.preventDefault(); close(); }} onClick={e => { if (e.target === e.currentTarget) { const rect = e.currentTarget.getBoundingClientRect(); if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) close(); } }}>
     <div className={styles.grabber} aria-hidden="true" />
     <div className={styles.dialogHead}><h2 id={titleId} className={styles.dialogTitle} tabIndex={-1} data-modal-title>{title}</h2><button type="button" className={styles.iconButton} onClick={close} aria-label="닫기"><X size={22} /></button></div>{children}

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CalendarDays, Check, Plus, Send, Music2, Frame, AlignLeft, ChevronDown, X } from "lucide-react";
 import type { ArchiveMovie as Movie } from "@/lib/archive-movies";
-import { friendIds, newId, themes, today, type AccountId, type FilmLog, type SceneState, type ThemeKey, type Tier } from "@/lib/scene-store";
+import { friendIds, latestLogs, newId, themes, today, type AccountId, type FilmLog, type SceneState, type ThemeKey, type Tier } from "@/lib/scene-store";
 import { Discussion, Modal } from "./ui";
 import { RatingComparison } from "./rating-comparison";
 import { PrecisionRating } from "./precision-rating";
@@ -80,12 +80,13 @@ function Description({ text }: { text: string }) {
   </div>;
 }
 
-export function RecordDialog({ movie, movies, personal = false, saving = false, saveError, entry, initialDate, state, onSave, onClose, onRecommend, onRewatch, onComment }: {
+export function RecordDialog({ readOnly = false, onLogin, movie, movies, personal = false, saving = false, saveError, entry, initialDate, state, onSave, onClose, onRecommend, onRewatch, onComment }: {
+  readOnly?: boolean; onLogin?: () => void;
   movie: Movie; movies: Movie[]; personal?: boolean; saving?: boolean; saveError?: string | null; entry?: FilmLog; initialDate?: string; state: SceneState; onSave: (log: FilmLog) => void;
   onClose: () => void; onRecommend: () => void; onRewatch: () => void;
   onComment: (body: string, spoiler: boolean) => void;
 }) {
-  const [rating, setRating] = useState(entry?.rating ?? 4);
+  const [rating, setRating] = useState<number | null>(entry?.rating ?? null);
   const [unrated, setUnrated] = useState(entry ? entry.rating === null : false);
   const [date, setDate] = useState(entry?.watchedOn ?? initialDate ?? today());
   const [review, setReview] = useState(entry?.review ?? "");
@@ -94,6 +95,8 @@ export function RecordDialog({ movie, movies, personal = false, saving = false, 
   const [tier, setTier] = useState<Tier | "">(entry?.tier ?? "");
   const [tab, setTab] = useState("record");
   const history = state.logs.filter(l => l.userId === state.userId && l.movieId === movie.id);
+  const savedEntry = entry ?? latestLogs(history, state.userId)[0];
+  const hasRating = savedEntry != null && savedEntry.rating !== null;
   return <Modal title={movie.title} onClose={onClose} wide>
     <div className={styles.filmIntro}>
       {/* Use the original poster URL, shared with the Canvas PNG exporter. */}
@@ -103,10 +106,14 @@ export function RecordDialog({ movie, movies, personal = false, saving = false, 
         {!personal && <div className={styles.buttonRow}><button type="button" className={styles.outlineButton} onClick={onRecommend}><Send size={15} /> 친구에게 추천</button></div>}
       </div>
     </div>
+    {readOnly ? <div className={styles.guestNotice}><p>이 영화에 대한 별점과 감상을 남겨보세요.</p><button className={styles.blackButton} onClick={onLogin}>로그인하고 기록하기</button></div> : <>
     <div className={styles.tabs}><button className={tab === "record" ? styles.activeTab : ""} onClick={() => setTab("record")}>나의 기록</button>{!personal && <button className={tab === "talk" ? styles.activeTab : ""} onClick={() => setTab("talk")}>영화 이야기 <small>{state.comments.filter(c => c.scope === "public" && c.movieId === movie.id).length}</small></button>}</div>
     {tab === "record" ? <form className={styles.recordForm} onSubmit={e => { e.preventDefault(); onSave({ id: entry?.id ?? newId(), userId: state.userId, movieId: movie.id, rating: unrated ? null : rating, watchedOn: date, review: review.trim(), themes: themeScores, tier: tier || undefined, spoiler, createdAt: entry?.createdAt ?? new Date().toISOString() }); }}>
-      <div className={design.ratingHeading}><h3>이 영화, 어땠나요?</h3><label className={design.later}><span>별점은 나중에</span><input type="checkbox" role="switch" checked={unrated} onChange={e => setUnrated(e.target.checked)} /><i aria-hidden="true" /></label></div>
-      <PrecisionRating value={rating} onChange={setRating} disabled={unrated} />
+      <div className={design.ratingHeading}><div className={design.ratingTitle}><h3>이 영화, 어땠나요?</h3><div className={design.statusBadges} aria-label="저장된 관람 및 평가 상태">
+        <span className={design.statusBadge} data-complete={history.length > 0}>{history.length > 0 ? "관람 완료" : "아직 안봄"}</span>
+        <span className={design.statusBadge} data-complete={hasRating}>{hasRating ? "평가 완료" : "평가 전"}</span>
+      </div></div><label className={design.later}><span>별점은 나중에</span><input type="checkbox" role="switch" checked={unrated} onChange={e => setUnrated(e.target.checked)} /><i aria-hidden="true" /></label></div>
+      <PrecisionRating value={rating ?? 0} onChange={setRating} unselected={rating === null || unrated} disabled={unrated} />
       <RatingComparison movies={movies} logs={state.logs} user={state.userId} movieId={movie.id} rating={unrated ? null : rating} />
       <div className={design.fields}><div className={design.field}><span className={design.fieldLabel}>관람일</span><WatchedDate value={date} max={today()} onChange={setDate} /></div><div className={design.field}><span className={design.fieldLabel}>나의 티어</span><TierMenu value={tier} onChange={setTier} /></div></div>
       <label className={design.field}><span className={design.fieldLabel}>기억하고 싶은 이야기</span><textarea className={design.textarea} aria-label="리뷰" value={review} onChange={e => setReview(e.target.value)} maxLength={5000} placeholder="어떤 장면이 오래 남았나요?" rows={4} /></label>
@@ -123,6 +130,7 @@ export function RecordDialog({ movie, movies, personal = false, saving = false, 
       {saveError && <p role="alert">{saveError}</p>}
       <button className={`${styles.blackButton} ${design.submit}`} type="submit" disabled={saving}><Check size={18} />{saving ? "저장 중…" : entry ? "기록 수정하기" : "나의 장면으로 저장"}</button>
     </form> : <Discussion comments={state.comments.filter(c => c.scope === "public" && c.movieId === movie.id)} onSubmit={onComment} />}
+    </>}
   </Modal>;
 }
 

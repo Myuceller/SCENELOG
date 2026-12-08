@@ -591,3 +591,12 @@
 /* The active item sits on the black pill, so hovering it turns it orange instead of dark. Not on touch, where hover would stick after a tap. */
 @media(max-width:900px) and (hover:hover) { .app .nav .activeNav:hover { color:var(--accent); } }
 @media(prefers-reduced-motion:reduce) { .nav[data-ready] .navPill, .app .nav a, .app .nav .activeNav { transition:none; } }
+@media(max-width:600px) {
+  .collectionToolbar { min-width:0; }
+  .collectionToolbar .segmented { width:100%; min-width:0; }
+  .collectionToolbar .segmented>button { padding:0 8px; gap:4px; font-size:12px; }
+  .collectionToolbar .segmented>button svg { width:14px; height:14px; }
+}
+
+.guestNotice { margin:0; padding:16px 24px; background:#f0eee9; color:#4e493f; text-align:center; font-size:14px; line-height:1.8; }
+.guestNotice a { text-decoration:underline; margin-left:10px; }

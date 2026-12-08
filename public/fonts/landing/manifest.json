@@ -1,0 +1,13 @@
+{
+  "sourceSha256": "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4",
+  "fontToolsVersion": "4.69.1",
+  "file": "landing-94b90b223f01.woff2",
+  "bytes": 70920,
+  "codepoints": 280,
+  "sourceFiles": [
+    "src/app/page.tsx",
+    "src/app/layout.tsx",
+    "src/components/public/public-layout.tsx",
+    "src/components/public/scene-preview.tsx"
+  ]
+}

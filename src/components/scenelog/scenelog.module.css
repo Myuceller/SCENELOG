@@ -68,6 +68,8 @@
 .search>button { border:0; background:none; font-size:var(--fs-18); padding:0; }
 .filterBar { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
 .filterBar>span { font-size:var(--fs-9); letter-spacing:.8px; display:flex; align-items:center; gap:8px; color:var(--muted); }
+.filterBar>.catalogOrdering { font-size:12px; letter-spacing:0; color:#707079; }
+@media(max-width:600px) { .filterBar:has(.catalogOrdering) { flex-wrap:wrap; }.filterBar>.catalogOrdering { display:block; flex-basis:100%; margin-top:6px; } }
 .chips { display:flex; gap:7px; flex-wrap:wrap; }
 .chips button { padding:8px 15px; border:1px solid #d7d7d7; background:none; border-radius:30px; font-size:var(--fs-11); font-weight:550; }
 .chips button.selectedChip { background:var(--foreground); border-color:var(--foreground); color:#fff; }

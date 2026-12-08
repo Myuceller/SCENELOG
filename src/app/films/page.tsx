@@ -6,6 +6,10 @@ import { getMovies } from "@/server/movies/service";
 import { parseMovieListParams } from "@/server/movies/validation";
 import { notFound } from "next/navigation";
 import styles from "@/components/public/public.module.css";
+
+// Match the public poster grid's padding, column gaps, and maximum width.
+const posterSizes = "(max-width: 760px) calc(50vw - 31px), (max-width: 1000px) calc(25vw - 27px), (max-width: 1200px) calc(20vw - 25.6px), 215px";
+
 type Props = { searchParams: Promise<{ query?: string; page?: string }> };
 async function parameters(searchParams: Props["searchParams"]) {
   const input = await searchParams;
@@ -18,9 +22,9 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 export default async function FilmsPage({ searchParams }: Props) {
   const params = await parameters(searchParams); const result = await getMovies(params);
-  const firstRowPoster = result.data.slice(0, 2).findIndex(movie => Boolean(movie.poster));
+  const firstRowPosterIndex = result.data.slice(0, 2).findIndex(movie => Boolean(movie.poster));
   const href = (page: number) => `/films?${new URLSearchParams({ ...(params.query ? { query: params.query } : {}), page: String(page) })}`;
-  return <PublicLayout><main id="main" className={styles.page}><p className={styles.eyebrow}>FIND YOUR NEXT SCENE</p><h1>{params.query ? `‘${params.query}’ 검색 결과` : "다음 장면을 골라볼까요?"}</h1><p className={styles.intro}>영화 정보는 로그인 없이. 나의 별점과 감상은 로그인 후 기록하세요.</p>
+  return <PublicLayout><main id="main" className={`${styles.page} ${styles.catalogPage}`}><p className={styles.eyebrow}>FIND YOUR NEXT SCENE</p><h1>{params.query ? `‘${params.query}’ 검색 결과` : "다음 장면을 골라볼까요?"}</h1><p className={styles.intro}>영화 정보는 로그인 없이. 나의 별점과 감상은 로그인 후 기록하세요.</p>
     <form action="/films" role="search" className={styles.search}><label htmlFor="movie-query" className="sr-only">영화 검색</label><input id="movie-query" name="query" type="search" maxLength={100} defaultValue={params.query} placeholder="영화 제목 검색" /><button type="submit">검색</button></form>
     <div className={styles.grid}>
       {result.data.map((movie, index) => (
@@ -31,8 +35,10 @@ export default async function FilmsPage({ searchParams }: Props) {
               alt={`${movie.title} 포스터`}
               width={220}
               height={330}
-              sizes="(max-width: 760px) 44vw, (max-width: 1000px) 22vw, 220px"
-              loading={index === firstRowPoster ? "eager" : "lazy"}
+              sizes={posterSizes}
+              quality={65}
+              loading={index === firstRowPosterIndex ? "eager" : "lazy"}
+              fetchPriority={index === firstRowPosterIndex ? "high" : undefined}
             />}
             <h2>{movie.title}</h2>
           </Link>

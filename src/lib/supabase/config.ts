@@ -7,3 +7,9 @@ export function getSupabaseConfig() {
   }
   return { url, key };
 }
+
+// Keep compatibility with sessions created with Supabase's default storage key.
+export function getSupabaseSessionStorageKey(url: string) {
+  if (!/^https?:\/\//i.test(url)) return undefined;
+  return `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
+}

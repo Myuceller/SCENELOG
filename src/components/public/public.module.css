@@ -1,4 +1,8 @@
 :global(body):has(.landing) { font-family:"SceneLog Landing","SceneLog Sans",Arial,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; }
+:global(body):has(.catalogPage) {
+  --catalog-font:system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
+  font-family:var(--catalog-font);
+}
 .header { max-width:1280px; margin:auto; padding:26px 40px; display:flex; align-items:center; gap:32px; border-bottom:1px solid #e7e7e4; }
 .logo { font-size:25px; font-weight:850; letter-spacing:-1px; white-space:nowrap; }.logo>span { color:#ff4b21; }.logo sup { font-size:10px; vertical-align:top; }
 .header nav { display:flex; gap:28px; margin:auto; font-size:14px; font-weight:650; }.header a:hover { color:#d42c08; }.login { font-size:14px; font-weight:700; }

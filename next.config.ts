@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   // Avoid merging deferred workspace styles into the small login screen.
   experimental: { cssChunking: process.env.SCENELOG_WEBPACK_DEV === "1" ? "strict" : "graph" },
   images: {
+    imageSizes: [32, 48, 64, 96, 128, 256, 320, 384],
+    qualities: [65, 75],
     remotePatterns: [{ protocol: "https", hostname: "image.tmdb.org", pathname: "/t/p/w500/**", search: "" }],
   },
 };

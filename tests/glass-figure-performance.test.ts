@@ -19,11 +19,15 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
   let now = 0, sequence = 0, draws = 0, released = 0, deletedBuffers = 0, deletedPrograms = 0, deletedShaders = 0;
   const frames = new Map<number, (time: number) => void>();
   const shaderValues = new Map<string, number>();
+  const handPoseUploads: number[][] = [];
   const gl = new Proxy({
     getShaderParameter: () => !failShader,
     getProgramParameter: () => true,
     getUniformLocation: (_program: object, name: string) => name,
     uniform1f: (name: string, value: number) => shaderValues.set(name, value),
+    uniform3fv(name: string, values: Float32Array) {
+      if (name === "uH[0]") handPoseUploads.push(Array.from(values));
+    },
     createShader: () => ({}), createProgram: () => ({}), createBuffer: () => ({}),
     getExtension: () => ({ loseContext: () => { released++; } }),
     drawArrays: () => { draws++; },
@@ -80,7 +84,7 @@ function renderer({ coarse = false, reducedMotion = false, failShader = false, s
   const handle = mount(stage, { cards: [], onToggle: (open: boolean) => toggles.push(open) });
   const canvas = stage.children[0];
   return {
-    handle, canvas, document, window, observers, toggles, shaderValues,
+    handle, canvas, document, window, observers, toggles, shaderValues, handPoseUploads,
     visible(value: boolean) { observers[0].callback([{ isIntersecting: value }]); },
     tick(time: number) { now = time; const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(time)); },
     stats: () => ({ draws, pending: frames.size, released, deletedBuffers, deletedPrograms, deletedShaders }),
@@ -105,8 +109,21 @@ for (const { name, options, expected } of resolutionCases) {
   });
 }
 
-test("120 Hz screens are capped at 15 idle / 30 interactive draws per second; cards still open and close", () => {
-  const r = renderer();
+for (const refreshHz of [60, 90, 120, 144]) {
+  test(`the visible figure averages 60 fps on a ${refreshHz} Hz display, including its idle animation`, () => {
+    const figure = renderer();
+    figure.visible(true);
+    for (let frame = 0; frame < refreshHz; frame++) figure.tick(frame * 1000 / refreshHz);
+    assert.equal(figure.stats().draws, 60);
+    figure.handle!.open();
+    for (let frame = refreshHz; frame < 2 * refreshHz; frame++) figure.tick(frame * 1000 / refreshHz);
+    assert.equal(figure.stats().draws, 120);
+    figure.handle!.destroy();
+  });
+}
+
+test("reduced motion keeps the idle and interaction caps, and cards still open and close", () => {
+  const r = renderer({ reducedMotion: true });
   r.visible(true);
   for (let frame = 0; frame < 120; frame++) r.tick(frame * 1000 / 120);
   assert.ok(r.stats().draws >= 14 && r.stats().draws <= 16);
@@ -144,6 +161,23 @@ test("the hand reaches the frame, lifts it and returns, with the extra bounce di
   }
 });
 
+test("resting frames reuse the hand pose and restore it when the gesture finishes", () => {
+  const figure = renderer();
+  figure.visible(true);
+  for (let frame = 0; frame < 60; frame++) figure.tick(frame * 1000 / 60);
+  assert.equal(figure.handPoseUploads.length, 1);
+  const restingPose = figure.handPoseUploads[0];
+  figure.handle!.pushGlasses("side");
+  for (let frame = 60; frame < 85; frame++) figure.tick(frame * 1000 / 60);
+  assert.notDeepEqual(figure.handPoseUploads.at(-1), restingPose);
+  for (let frame = 85; frame < 140; frame++) figure.tick(frame * 1000 / 60);
+  assert.deepEqual(figure.handPoseUploads.at(-1), restingPose);
+  const uploadsAfterGesture = figure.handPoseUploads.length;
+  for (let frame = 140; frame < 180; frame++) figure.tick(frame * 1000 / 60);
+  assert.equal(figure.handPoseUploads.length, uploadsAfterGesture);
+  figure.handle!.destroy();
+});
+
 test("hidden/offscreen figures cancel rendering, resume once, and release GPU resources on unmount", () => {
   const r = renderer();
   r.visible(true); r.tick(0);
@@ -162,12 +196,36 @@ test("hidden/offscreen figures cancel rendering, resume once, and release GPU re
   assert.ok([...r.window.listeners.values(), ...r.document.listeners.values()].every(handlers => handlers.size === 0));
 });
 
-test("slow frames reduce the actual capped buffer, not an ineffective pixel ratio", () => {
-  const r = renderer(); r.visible(true); r.handle!.open();
-  const before = r.canvas.width * r.canvas.height;
-  for (let frame = 0; frame < 16; frame++) r.tick(frame * 100);
-  assert.ok(r.canvas.width * r.canvas.height < before * 0.75);
-  r.handle!.destroy();
+test("a slow device keeps full detail at 30 fps, then retries 60 fps after sustained recovery", () => {
+  const figure = renderer();
+  figure.visible(true);
+  const initialWidth = figure.canvas.width;
+  let now = 0;
+  function advanceFrames(count: number, refreshHz: number) {
+    const drawsBefore = figure.stats().draws;
+    for (let frame = 0; frame < count; frame++) {
+      figure.tick(now);
+      now += 1000 / refreshHz;
+    }
+    return figure.stats().draws - drawsBefore;
+  }
+  advanceFrames(60, 30);
+  assert.equal(advanceFrames(120, 120), 30);
+  assert.equal(figure.canvas.width, initialWidth);
+  advanceFrames(1200, 120);
+  assert.equal(advanceFrames(120, 120), 60);
+  figure.handle!.destroy();
+});
+
+test("if 30 fps also misses its budget, the renderer reduces the actual canvas resolution", () => {
+  const figure = renderer();
+  figure.visible(true);
+  const initialArea = figure.canvas.width * figure.canvas.height;
+  for (let frame = 0; frame < 24; frame++) figure.tick(frame * 100);
+  assert.equal(figure.canvas.width * figure.canvas.height, initialArea);
+  for (let frame = 24; frame < 48; frame++) figure.tick(frame * 100);
+  assert.ok(figure.canvas.width * figure.canvas.height < initialArea * 0.75);
+  figure.handle!.destroy();
 });
 
 test("failed shaders release the failed context and context loss stops the loop", () => {

@@ -454,6 +454,8 @@
       return { E: E, W: W, C: C };
     }
     var accent = [parseInt(accentHex.slice(0, 2), 16) / 255, parseInt(accentHex.slice(2, 4), 16) / 255, parseInt(accentHex.slice(4, 6), 16) / 255];
+    gl.uniform3fv(U.uAccent, accent);
+    var restPoseUploaded = false;
 
     /* ---------- memory cards: tap the head, the figure blurs and cards rise into a slow curved row ---------- */
     var deck = { open: !!opts.startOpen, t: opts.startOpen ? 1 : 0, rot: 0, v: 0, R: 300, els: [], was: null, pull: 0, drift: 0.03, driftNow: 0.03 };   // drift: slow rad/s; its sign follows the last sideways swipe
@@ -472,6 +474,7 @@
     function onHead(cx, cy) { var g = glassesAt(); return Math.hypot(cx - g.x, cy - (g.y - 0.12 * g.u)) < 0.5 * g.u; }
     function backOut(p) { var q = p - 1; return 1 + 2.2 * q * q * q + 1.2 * q * q; }
     function updateCards(dt) {
+      if (!deck.open && deck.t === 0 && deck.was === false) return;
       var N = deck.els.length, i, wide = stage.clientWidth > 700;
       deck.t = Math.max(0, Math.min(1, deck.t + (deck.open ? dt / 1.1 : -dt / 0.6)));
       var k = ease(deck.t);
@@ -557,23 +560,70 @@
     on(window, 'keydown', function (e) { if (e.key === 'Escape') deck.open = false; });
 
     /* ---------- loop ---------- */
-    var visible = !window.IntersectionObserver, running = false, prev = null, slow = 0, frames = 0, raf = 0;
-    function stop() { cancelAnimationFrame(raf); raf = 0; running = false; prev = null; }
+    var visible = !window.IntersectionObserver, running = false, raf = 0;
+    var supportedFps = reduce ? 30 : 60;
+    var scheduledFps = 0;
+    var lastDrawMs = null;
+    var nextDrawMs = 0;
+    var sampleFrames = 0;
+    var sampleDurationMs = 0;
+    var retry60FpsAtMs = 0;
+    function stop() {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      running = false;
+      lastDrawMs = null;
+      scheduledFps = 0;
+    }
     function syncVisibility() { if (!visible || document.hidden) stop(); else kick(); }
     if (window.IntersectionObserver) { var io = new IntersectionObserver(function (en) { visible = en[0].isIntersecting; syncVisibility(); }); io.observe(stage); observers.push(io); }
     on(document, 'visibilitychange', syncVisibility);
     on(canvas, 'webglcontextlost', function () { stop(); dead = true; });
-    function kick() { if (!dead && !running && visible && !document.hidden) { running = true; prev = null; raf = requestAnimationFrame(frame); } }
+    function kick() { if (!dead && !running && visible && !document.hidden) { running = true; raf = requestAnimationFrame(frame); } }
+
+    function adaptToFrameTime(now, elapsedMs, intervalMs) {
+      // One stalled browser callback should not lower quality for a whole scene.
+      sampleDurationMs += Math.min(elapsedMs, intervalMs * 3);
+      sampleFrames++;
+      if (sampleFrames < 24) return;
+      var averageFrameMs = sampleDurationMs / sampleFrames;
+      sampleFrames = 0;
+      sampleDurationMs = 0;
+
+      if (averageFrameMs > intervalMs * 1.25) {
+        retry60FpsAtMs = now + 10000;
+        if (scheduledFps === 60) {
+          supportedFps = 30;
+        } else if (pixelBudget > 90000) {
+          pixelBudget = Math.max(90000, Math.floor(pixelBudget * 0.7));
+          resize();
+        }
+      } else if (!reduce && supportedFps === 30 && now >= retry60FpsAtMs && averageFrameMs < intervalMs * 1.1) {
+        supportedFps = 60;
+      }
+    }
 
     function frame(now) {
       if (dead || !visible || document.hidden) { stop(); return; }
-      // 30 fps while interacting, 15 fps for the subtle idle pose. A 120/144 Hz
-      // desktop should not submit more shader work than a 60 Hz display.
       var idle = !deck.open && deck.t <= 0 && fig.gestureElapsedSeconds < 0 && now - fig.last > 3000;
-      var interval = 1000 / (idle ? 15 : 30);
-      var elapsed = prev === null ? interval : now - prev;
-      if (elapsed < interval - 0.5) { raf = requestAnimationFrame(frame); return; }
-      var dt = Math.min(elapsed / 1000, 0.05); prev = now;
+      var targetFps = reduce && idle ? 15 : supportedFps;
+      var intervalMs = 1000 / targetFps;
+      if (scheduledFps !== targetFps) {
+        scheduledFps = targetFps;
+        nextDrawMs = lastDrawMs === null ? now : lastDrawMs + intervalMs;
+        sampleFrames = 0;
+        sampleDurationMs = 0;
+      }
+      if (now + 0.5 < nextDrawMs) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      // Keep deadlines on the target cadence even when display refreshes don't divide evenly.
+      var intervalsDue = 1 + Math.floor((now + 0.5 - nextDrawMs) / intervalMs);
+      nextDrawMs += intervalsDue * intervalMs;
+      var elapsedMs = lastDrawMs === null ? intervalMs : now - lastDrawMs;
+      var dt = Math.min(elapsedMs / 1000, 0.05);
+      lastDrawMs = now;
       var time = now / 1000;
 
       // idle: after 3s without input, look around slowly
@@ -610,10 +660,16 @@
           if (fig.queue) startGesture(fig.queue);
         }
       } else if (fig.slide < 1) fig.slide = Math.min(1, fig.slide + dt / 18);
-      var pose = armPose(hand, fig.mode, fig.slide);
-      gl.uniform1f(U.uHand, hand); gl.uniform1f(U.uSlide, fig.slide);
-      gl.uniform3fv(U.uE, pose.E); gl.uniform3fv(U.uW, pose.W); gl.uniform3fv(U.uHc, pose.C); gl.uniform3fv(U['uH[0]'], handBuf);
-      gl.uniform3fv(U.uAccent, accent);
+      if (hand > 0 || !restPoseUploaded) {
+        var pose = armPose(hand, fig.mode, fig.slide);
+        gl.uniform1f(U.uHand, hand);
+        gl.uniform3fv(U.uE, pose.E);
+        gl.uniform3fv(U.uW, pose.W);
+        gl.uniform3fv(U.uHc, pose.C);
+        gl.uniform3fv(U['uH[0]'], handBuf);
+        restPoseUploaded = hand === 0;
+      }
+      gl.uniform1f(U.uSlide, fig.slide);
       // spring toward target (slight overshoot feels alive)
       var stiffness = 92;
       var damping = 15;
@@ -633,12 +689,7 @@
       gl.uniform1f(U.uBreath, reduce ? 0 : Math.sin(time * 1.25) * 0.012);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // drop resolution if the device can't keep up
-      frames++; if (elapsed > interval * 1.5) slow++;
-      if (frames >= 15) {
-        if (slow > 7 && pixelBudget > 90000) { pixelBudget = Math.max(90000, Math.floor(pixelBudget * 0.7)); resize(); }
-        frames = 0; slow = 0;
-      }
+      adaptToFrameTime(now, elapsedMs, intervalMs);
       raf = requestAnimationFrame(frame);
     }
     kick();

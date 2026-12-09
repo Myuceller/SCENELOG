@@ -396,11 +396,65 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
     <main id="main" className={styles.main}>
       <div className={styles.viewPane} data-dir={pane.dir} key={view}>
       {view === "discover" && <>
-        <TasteHero key={state.userId} isGuest={!user} movies={movies} logs={state.logs} user={state.userId} onRecord={() => chooseFilm()} onOpenMovie={movie => openMovie(movie)} onDiary={() => navigate("diary")} />
-        <div className={styles.archiveStrip}><span className={styles.stripTitle}><span className={styles.liveDot} />{accountName}’s ARCHIVE</span><span><strong>{myLogs.length.toString().padStart(2, "0")}</strong>기록한 영화</span><span><strong>{rated.length ? (rated.reduce((a, l) => a + (l.rating ?? 0), 0) / rated.length).toFixed(1) : "—"}</strong>나의 평균 별점</span><span><strong>{watchlist.length.toString().padStart(2, "0")}</strong>보고 싶은 영화</span><button onClick={() => navigate("friends")}><Users size={19} strokeWidth={1.9} aria-hidden="true" />친구의 추천 <b>{myRecommendations.length}</b><ArrowRight size={17} /></button></div>
-        <section className={styles.discoverSection} aria-labelledby="discover-title"><div className={styles.sectionHeading}><div><span className={styles.eyebrow}>01 / FIND YOUR NEXT SCENE</span><h2 id="discover-title">다음 장면을 골라볼까요?<span>({filter === "all" && libraryMode === "tmdb" && catalog.result?.status === "success" ? catalog.result.data.pagination.totalResults.toLocaleString("ko-KR") : films.length.toString().padStart(2, "0")})</span></h2></div><label className={styles.search}><Search size={18} /><input aria-label="영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목, 감독 검색"} maxLength={100} value={query} onChange={e => { setQuery(e.target.value); setPage(1); }} />{query && <button aria-label="검색 지우기" onClick={() => setQuery("")}>×</button>}</label></div>{libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}<div className={styles.filterBar}><div className={styles.chips}>{[["all", "전체 영화"], ["watched", "내가 본 영화"], ["watchlist", "보고 싶은 영화"]].map(([id, label]) => <button key={id} aria-pressed={filter === id} className={filter === id ? styles.selectedChip : ""} onClick={() => setFilter(id)}>{label}{id !== "all" && <i>{id === "watched" ? myLogs.length : watchlist.length}</i>}</button>)}</div>{filter === "all" && libraryMode === "tmdb" && !query.trim() && !apiQuery && <span className={styles.catalogOrdering}>국내 공개작 · TMDB 인기순</span>}</div>
-          {libraryMode === "tmdb" && filter === "all" && <CatalogFeedback result={catalog.result} onRetry={catalog.retry} onDemo={() => changeLibrary("sample")} />}<div className={styles.movieGrid}>{films.map((movie, i) => { const log = myLogs.find(l => l.movieId === movie.id); const saved = watchlist.some(w => w.movieId === movie.id); return <article className={styles.movieCard} key={movie.id}><button className={styles.posterButton} onClick={() => openMovie(movie)} aria-label={`${movie.title} 기록 열기`}><Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={movie.poster} alt={`${movie.title} 포스터`} /><span className={styles.posterNumber}>{String(i + 1).padStart(2, "0")}</span><span className={styles.posterHover}>VIEW THE SCENE <ArrowUpRight size={19} /></span>{log && <span className={styles.watchedLabel}>기록함{log.rating !== null && <b>★ {log.rating.toFixed(1)}</b>}</span>}</button><div className={styles.movieTitle}><button onClick={() => openMovie(movie)}>{movie.title}</button><button className={styles.bookmark} aria-label={`${movie.title} ${saved ? "관심 목록에서 제거" : "관심 목록에 추가"}`} aria-pressed={saved} onClick={() => toggleWatchlist(movie.id)}><Bookmark size={17} fill={saved ? "currentColor" : "none"} /></button></div><p>{movie.year ?? "개봉일 미정"}<span>·</span>{movie.director ?? movie.genres.join(" / ")}</p></article>; })}</div>
-          {films.length === 0 && (filter !== "all" || libraryMode === "sample" || catalog.result?.status === "success") && <Empty title="찾는 영화가 없어요">다른 영화 제목으로 검색해 보세요.</Empty>}{libraryMode === "tmdb" && filter === "all" && <CatalogPagination result={catalog.result} page={page} onChange={setPage} />}
+        <TasteHero key={state.userId} preview={overview?.hero} loadDetails={loadFullArchive} archiveError={error} isGuest={!user} movies={movies} logs={state.logs} user={state.userId} onRecord={() => chooseFilm()} onOpenMovie={movie => openMovie(movie)} onDiary={() => navigate("diary")} />
+        <div className={styles.archiveStrip}><span className={styles.stripTitle}><span className={styles.liveDot} />{accountName}’s ARCHIVE</span><span><strong>{watchedRatings.size.toString().padStart(2, "0")}</strong>기록한 영화</span><span><strong>{averageRating}</strong>나의 평균 별점</span><span><strong>{watchlistIds.size.toString().padStart(2, "0")}</strong>보고 싶은 영화</span><button onClick={() => navigate("friends")}><Users size={19} strokeWidth={1.9} aria-hidden="true" />친구의 추천 <b>{myRecommendations.length}</b><ArrowRight size={17} /></button></div>
+        <section className={styles.discoverSection} aria-labelledby="discover-title">
+          <div className={styles.sectionHeading}>
+            <div>
+              <span className={styles.eyebrow}>01 / FIND YOUR NEXT SCENE</span>
+              <h2 id="discover-title">다음 장면을 골라볼까요?<span>({filter === "all" && libraryMode === "tmdb" && catalog.result?.status === "success"
+                ? catalog.result.data.pagination.totalResults.toLocaleString("ko-KR")
+                : isWatchedPageLoading && searchTerm ? "…" : resultCount.toString().padStart(2, "0")})</span></h2>
+            </div>
+            <label className={styles.search}>
+              <Search size={18} />
+              <input aria-label="영화 검색" placeholder={libraryMode === "tmdb" ? "영화 제목 검색" : "예시 영화 제목, 감독 검색"}
+                maxLength={100} value={query} onChange={event => changeSearchQuery(event.target.value)} />
+              {query && <button aria-label="검색 지우기" onClick={() => changeSearchQuery("")}>×</button>}
+            </label>
+          </div>
+          {libraryMode === "sample" && <CatalogMode mode={libraryMode} onChange={changeLibrary} />}
+          <div className={styles.filterBar}>
+            <div className={styles.chips}>
+              {discoveryFilters.map(({ id, label }) => (
+                <button key={id} aria-pressed={filter === id} className={filter === id ? styles.selectedChip : ""} onClick={() => changeDiscoveryFilter(id)}>
+                  {label}{id !== "all" && <i>{id === "watched" ? watchedRatings.size : watchlistIds.size}</i>}
+                </button>
+              ))}
+            </div>
+            {filter === "all" && libraryMode === "tmdb" && !query.trim() && !apiQuery && <span className={styles.catalogOrdering}>국내 공개작 · TMDB 인기순</span>}
+          </div>
+          {libraryMode === "tmdb" && filter === "all" && <CatalogFeedback result={catalog.result} onRetry={catalog.retry} onDemo={() => changeLibrary("sample")} />}
+          <div className={styles.movieGrid}>
+            {visibleFilms.map((movie, index) => {
+              const watchedRating = watchedRatings.get(movie.id);
+              const saved = watchlistIds.has(movie.id);
+              return (
+                <article className={styles.movieCard} key={movie.id}>
+                  <button className={styles.posterButton} ref={filter === "watched" && index === 0 ? firstWatchedPosterRef : undefined}
+                    onClick={() => openMovie(movie)} aria-label={`${movie.title} 기록 열기`}>
+                    <Image width={300} height={450} sizes="(max-width: 640px) 45vw, 240px" src={movie.poster} alt={`${movie.title} 포스터`} />
+                    <span className={styles.posterNumber}>{String(firstFilmIndex + index + 1).padStart(2, "0")}</span>
+                    <span className={styles.posterHover}>VIEW THE SCENE <ArrowUpRight size={19} /></span>
+                    {watchedRating !== undefined && <span className={styles.watchedLabel}>기록함{watchedRating !== null && <b>★ {watchedRating.toFixed(1)}</b>}</span>}
+                  </button>
+                  <div className={styles.movieTitle}>
+                    <button onClick={() => openMovie(movie)}>{movie.title}</button>
+                    <button className={styles.bookmark} aria-label={`${movie.title} ${saved ? "관심 목록에서 제거" : "관심 목록에 추가"}`}
+                      aria-pressed={saved} onClick={() => toggleWatchlist(movie.id)}>
+                      <Bookmark size={17} fill={saved ? "currentColor" : "none"} />
+                    </button>
+                  </div>
+                  <p>{movie.year ?? "개봉일 미정"}<span>·</span>{movie.director ?? movie.genres.join(" / ")}</p>
+                </article>
+              );
+            })}
+          </div>
+          {isWatchedPageLoading && <p role="status">본 영화를 불러오고 있어요…</p>}
+          {usesRemoteWatchedPage && watchedMovies.error && <div role="alert">{watchedMovies.error} <button onClick={watchedMovies.retry}>다시 불러오기</button></div>}
+          {!isWatchedPageLoading && !(usesRemoteWatchedPage && watchedMovies.error) && films.length === 0 && (filter !== "all" || libraryMode === "sample" || catalog.result?.status === "success") && <Empty title="찾는 영화가 없어요">다른 영화 제목으로 검색해 보세요.</Empty>}
+          {filter === "watched" && <CatalogPagination label="내가 본 영화 페이지" totalPages={watchedPageCount} page={currentWatchedPage} onChange={changeWatchedPage} />}
+          {libraryMode === "tmdb" && filter === "all" && <CatalogPagination totalPages={catalog.result?.status === "success" ? catalog.result.data.pagination.totalPages : 0} page={page} onChange={setPage} />}
         </section>
         <HomeFeatures preview={overview?.features} movies={movies} logs={state.logs} user={state.userId} onDiary={() => navigate("diary")} onPrint={() => navigate("print")} />
       </>}

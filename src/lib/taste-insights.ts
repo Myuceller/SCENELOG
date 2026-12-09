@@ -65,7 +65,12 @@ export function groupFilms(films: TasteFilm[], keys: (film: TasteFilm) => (strin
   for (const film of films) {
     for (const key of new Set(keys(film))) {
       if (key === null) continue;
-      map.set(key, [...(map.get(key) ?? []), film]);
+      const members = map.get(key);
+      if (members) {
+        members.push(film);
+      } else {
+        map.set(key, [film]);
+      }
     }
   }
   return [...map].map(([name, members]) => {

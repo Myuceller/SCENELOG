@@ -23,11 +23,16 @@ export function CatalogFeedback({ result, onRetry, onDemo }: { result: CatalogRe
   </div>;
 }
 
-export function CatalogPagination({ result, page, onChange }: { result: CatalogResult; page: number; onChange: (page: number) => void }) {
-  if (result?.status !== "success" || result.data.pagination.totalPages <= 1) return null;
-  return <nav className={styles.catalogPagination} aria-label="영화 목록 페이지">
-    <button className={styles.outlineButton} disabled={page <= 1} onClick={() => onChange(page - 1)}>이전 페이지</button>
-    <span>{page} / {result.data.pagination.totalPages}</span>
-    <button className={styles.outlineButton} disabled={page >= result.data.pagination.totalPages} onClick={() => onChange(page + 1)}>다음 페이지</button>
+export function CatalogPagination({ totalPages, page, onChange, label = "영화 목록 페이지" }: {
+  totalPages: number;
+  page: number;
+  onChange: (page: number) => void;
+  label?: string;
+}) {
+  if (totalPages <= 1) return null;
+  return <nav className={styles.catalogPagination} aria-label={label}>
+    <button type="button" className={styles.outlineButton} disabled={page <= 1} onClick={() => onChange(page - 1)}>이전 페이지</button>
+    <span aria-live="polite" aria-atomic="true">{page} / {totalPages}</span>
+    <button type="button" className={styles.outlineButton} disabled={page >= totalPages} onClick={() => onChange(page + 1)}>다음 페이지</button>
   </nav>;
 }

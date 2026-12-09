@@ -7,9 +7,12 @@ import type { DatabasePool } from "../src/server/db/pool";
 import { AuthApiError, type User } from "@supabase/supabase-js";
 import { createAuthenticator } from "../src/server/auth/authenticate";
 import { createArchiveHandlers, createRecordHandler } from "../src/server/archive/handlers";
+import { createWatchedPageHandler, createWatchedPageReader } from "../src/server/archive/watched-page";
 import { createArchiveRepository } from "../src/server/archive/repository";
 import { MAX_ARCHIVE_BYTES, MAX_RECORD_BYTES, writeSchema } from "../src/server/archive/schema";
 import { ApiError } from "../src/server/http/errors";
+import { buildDiscoveryOverview, createDiscoveryHandler, readDiscoveryOverview } from "../src/server/archive/discovery";
+import { ServerTiming } from "../src/server/http/server-timing";
 import { emptyArchive, type ArchiveWrite, type RecordWrite } from "../src/types/archive";
 import { applyRecord, fromPersonalArchive, toPersonalArchive } from "../src/lib/personal-archive";
 import { normalizeMovie } from "../src/lib/archive-movies";
@@ -404,4 +407,108 @@ test("more than 1,000 watchlist entries and an archive over the request size lim
   assert.equal(stored.archive.logs.length, 1);
   assert.equal(stored.archive.catalog.length, 1001);
   assert.equal(stored.revision, 4);
+});
+
+test("본 영화는 재관람을 한 번만 세고 회원의 검색 결과를 15편씩 반환한다", async (t) => {
+  const { db } = await memoryDb(t);
+  const repository = createArchiveRepository(() => db);
+  const readWatchedPage = createWatchedPageReader(() => db);
+  const handler = createWatchedPageHandler(async () => ({ id: "viewer" }), readWatchedPage);
+  const readPage = (query: string) => handler(new Request(`http://localhost/api/archive/watched?${query}`));
+  const fixture = body();
+  const sample = fixture.archive.catalog[0];
+  const catalog = Array.from({ length: 15 }, (_, index) => ({
+    ...sample, id: `entry-${index}`, title: `영화 ${index}`,
+    originalTitle: `Film ${index}`, director: index === 14 ? "100%_Director" : null,
+  }));
+  const otherSample = normalizeMovie(movies[1]);
+  const watchlistOnly = { ...sample, id: "only-saved", title: "아직 안 본 영화" };
+  fixture.archive.catalog = [...catalog, otherSample, watchlistOnly, { ...sample, director: null, detailLoaded: false }];
+  fixture.archive.watchlist = [watchlistOnly.id];
+  fixture.archive.logs = [...catalog, sample, otherSample, otherSample].map((movie, index) => ({
+    ...fixture.archive.logs[0], id: `log-${index}`, movieId: movie.id,
+  }));
+  await repository.write("viewer", fixture);
+  await repository.write("other", body());
+
+  const first = await readPage("userId=other");
+  assert.equal(first.headers.get("cache-control"), "private, no-store");
+  assert.equal(first.headers.get("vary"), "Authorization");
+  const firstPage = await first.json();
+  assert.equal(firstPage.totalResults, 17);
+  assert.equal(firstPage.page, 1);
+  assert.deepEqual(firstPage.movies.map((movie: { id: string }) => movie.id),
+    [sample.id, otherSample.id, ...catalog.slice(0, 13).map(movie => movie.id)]);
+  assert.equal(firstPage.movies[0].description, "");
+  assert.equal(firstPage.movies[0].detailLoaded, false);
+  const finalPage = await readWatchedPage("viewer", "", Number.MAX_SAFE_INTEGER);
+  assert.equal(finalPage.page, 2);
+  assert.deepEqual(finalPage.movies.map(movie => movie.id), ["entry-13", "entry-14"]);
+  const searchPage = await (await readPage("q=%20FiLm%2014%20&page=2")).json();
+  assert.equal(searchPage.totalResults, 1);
+  assert.equal(searchPage.page, 1);
+  assert.equal(searchPage.movies[0].id, "entry-14");
+  assert.deepEqual((await readWatchedPage("viewer", "%_", 1)).movies.map(movie => movie.id), ["entry-14"]);
+  assert.deepEqual((await readWatchedPage("viewer", "영화 14", 1)).movies.map(movie => movie.id), ["entry-14"]);
+  assert.ok(sample.director);
+  assert.equal((await readWatchedPage("viewer", sample.director, 1)).movies[0].director, sample.director);
+  assert.equal((await readWatchedPage("other", "", 1)).totalResults, 1);
+  assert.deepEqual(await readWatchedPage("empty", "", 8), { movies: [], totalResults: 0, page: 1 });
+  assert.deepEqual(await readWatchedPage("viewer", "아직 안 본 영화", 1), { movies: [], totalResults: 0, page: 1 });
+  assert.equal((await readPage("page=0")).status, 400);
+});
+
+test("발견 요약은 전체 회차를 집계하고 영화별 최신 별점과 첫 페이지 15편만 보여준다", async (t) => {
+  const { db } = await memoryDb(t);
+  const repository = createArchiveRepository(() => db);
+  const fixtures = body();
+  const movie = fixtures.archive.catalog[0];
+  const log = fixtures.archive.logs[0];
+  const catalog = Array.from({ length: 18 }, (_, index) => ({
+    ...movie, id: `discovery-${index}`, title: `테스트 ${index}`,
+    description: "첫 화면에 포함하면 안 되는 긴 줄거리",
+  }));
+  catalog[16] = { ...catalog[16], id: movie.id };
+  const logs = catalog.slice(0, 17).map((movie, index) => ({
+    ...log, id: `view-${index}`, movieId: movie.id, rating: index < 15 ? 4 : null,
+    review: index % 2 === 0 ? "\u3000\n\t" : "개인 감상문",
+  }));
+  const snapshot = await repository.write("discovery-user", { revision: 0, archive: {
+    catalog, watchlist: [catalog[17].id], logs: [...logs, {
+      ...logs[0], id: "rewatch", rating: 0, review: "재관람 감상문",
+      watchedOn: "2026-12-03", createdAt: "2026-12-03T12:00:00.000Z",
+    }],
+  } });
+  await repository.write("other-user", body());
+  const handler = createDiscoveryHandler({
+    authenticate: async () => ({ id: "discovery-user" }),
+    read: (userId, timing) => readDiscoveryOverview(userId, timing, db),
+  });
+  const response = await handler(new Request("http://localhost/api/archive/discovery?userId=other-user"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(response.headers.get("Vary"), "Authorization");
+  const overview = buildDiscoveryOverview("discovery-user", snapshot);
+  assert.deepEqual(await response.json(), overview);
+  assert.equal(overview.watchedRatings.length, 17);
+  assert.equal(new Map(overview.watchedRatings).get(catalog[0].id), 0);
+  assert.equal(new Map(overview.watchedRatings).get(catalog[16].id), null);
+  assert.equal(overview.reviewCount, 9);
+  assert.equal(overview.hero.ratedCount, 15);
+  assert.deepEqual(overview.watchlistIds, [catalog[17].id]);
+  assert.deepEqual(overview.firstWatchedMovies.map(movie => movie.id), [catalog[16].id, ...catalog.slice(0, 14).map(movie => movie.id)]);
+  assert.ok(!JSON.stringify(overview).includes("개인 감상문"));
+  assert.ok(!JSON.stringify(overview).includes("첫 화면에 포함하면 안 되는 긴 줄거리"));
+
+  const datedOverview = buildDiscoveryOverview("discovery-user", snapshot, "2026-12-08");
+  assert.equal(datedOverview.hero.monthlyCount, 1);
+  assert.deepEqual(datedOverview.hero.monthPosters, [{ id: catalog[0].id, poster: catalog[0].poster }]);
+  assert.equal(datedOverview.features.days.length, 14);
+  assert.equal(datedOverview.features.days.find(day => day.date === "2026-12-03")?.poster, catalog[0].poster);
+  assert.deepEqual(datedOverview.features.favourites.map(movie => movie.id), catalog.slice(1, 4).map(movie => movie.id));
+  const empty = await readDiscoveryOverview("new-discovery-user", new ServerTiming(), db);
+  assert.equal(empty.revision, 0);
+  assert.deepEqual(empty.firstWatchedMovies, []);
+  assert.deepEqual(empty.watchedRatings, []);
+  assert.equal(empty.hero.cards.length, 0);
 });

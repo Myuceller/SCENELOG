@@ -6,18 +6,40 @@ import { Eye, EyeOff, MailCheck } from "lucide-react";
 import { validateAuthForm, validateEmail, type AuthField, type AuthMode } from "@/lib/supabase/auth-form";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { authMessage } from "@/lib/supabase/auth-errors";
+import { authCallbackUrl } from "@/lib/supabase/auth-return-path";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import styles from "./auth.module.css";
 
-export function LoginScreen({ error }: { error: string | null }) {
-  return <main id="main" className={styles.welcome}>
-    <Link href="/" className={styles.brand}>SceneLog<span>®</span></Link>
-    <section className={styles.loginCard} aria-label="로그인">
-      <span className={styles.eyebrow}>YOUR PERSONAL FILM ARCHIVE</span>
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      <LoginForm />
-    </section>
-    <p className={styles.tagline}>COLLECT SCENES. KEEP YOUR POINT OF VIEW.</p>
+// Reveal the prerendered guest form before hydration on a cold visit.
+// A stored Supabase session or unavailable storage needs the SDK's decision.
+const revealGuestForm = `
+  try {
+    const script = document.currentScript;
+    if (localStorage.getItem(script.dataset.sessionKey) === null) {
+      script.previousElementSibling.hidden = false;
+    }
+  } catch {}
+`;
+
+export function LoginScreen({ error, checkingSession = false, sessionStorageKey }: {
+  error: string | null;
+  checkingSession?: boolean;
+  sessionStorageKey?: string;
+}) {
+  return <main id="main">
+    <div className={styles.welcome} hidden={checkingSession} suppressHydrationWarning>
+      <Link href="/" prefetch={false} className={styles.brand}>SceneLog<span>®</span></Link>
+      <section className={styles.loginCard} aria-label="로그인">
+        <span className={styles.eyebrow}>YOUR PERSONAL FILM ARCHIVE</span>
+        {error && <p role="alert" className={styles.error}>{error}</p>}
+        <LoginForm />
+      </section>
+      <p className={styles.tagline}>COLLECT SCENES. KEEP YOUR POINT OF VIEW.</p>
+    </div>
+    {checkingSession && <>
+      {sessionStorageKey && <script data-session-key={sessionStorageKey} dangerouslySetInnerHTML={{ __html: revealGuestForm }} />}
+      <div className={styles.sessionLoading}><LoadingIndicator label="계정을 확인하는 중…" /></div>
+    </>}
   </main>;
 }
 
@@ -59,7 +81,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
     try {
       const auth = getSupabaseClient().auth;
       const { data, error } = signup
-        ? await auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: `${window.location.origin}/auth/callback`, data: { display_name: nickname.trim() } } })
+        ? await auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: authCallbackUrl(new URL(window.location.href)), data: { display_name: nickname.trim() } } })
         : await auth.signInWithPassword({ email: email.trim(), password });
       if (error) throw error;
       setPassword(""); setPasswordConfirm(""); setSubmitted(false); setTouched({});
@@ -71,7 +93,12 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
   async function google() {
     if (pending.current) return;
     pending.current = true; setBusy(true); setError(""); setNotice("");
-    try { const { error } = await getSupabaseClient().auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${window.location.origin}/auth/callback` } }); if (error) throw error; }
+    try {
+      const { error } = await getSupabaseClient().auth.signInWithOAuth({
+        provider: "google", options: { redirectTo: authCallbackUrl(new URL(window.location.href)) },
+      });
+      if (error) throw error;
+    }
     catch (error) { setError(authMessage(error)); }
     finally { pending.current = false; setBusy(false); }
   }
@@ -97,7 +124,7 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
   return <>
     <h1 className={styles.title}>{signup ? "나만의 아카이브 시작하기" : "나의 장면을 이어서."}</h1>
     <p className={styles.description}>{signup ? "좋아한 영화와 나의 별점을 한곳에 모아보세요." : "로그인하면 내 영화 기록과 보고 싶은 영화를 다른 기기에서도 볼 수 있어요."}</p>
-    <form ref={formRef} className={styles.form} onSubmit={submit} noValidate aria-busy={busy}>
+    <form method="post" ref={formRef} className={styles.form} onSubmit={submit} noValidate aria-busy={busy}>
       {signup && <div className={styles.field}>
         <label htmlFor={`${id}-nickname`}>닉네임</label>
         <input id={`${id}-nickname`} name="nickname" autoComplete="nickname" placeholder="사용할 닉네임" required maxLength={30} value={nickname} onChange={event => { setNickname(event.target.value); setError(""); }} onBlur={() => touch("nickname")} disabled={busy} aria-invalid={!!fieldError("nickname")} aria-describedby={fieldError("nickname") ? `${id}-nickname-error` : undefined} />

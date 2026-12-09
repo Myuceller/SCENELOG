@@ -4,11 +4,23 @@ import { mapMovie, mapMovieDetail } from "@/server/tmdb/mapper";
 import { genresSchema, movieDetailSchema, movieListSchema } from "@/server/tmdb/schemas";
 import type { MovieDetail, MovieListResponse } from "@/types/movie";
 import type { MovieListParams } from "./validation";
+import { getTodayInSeoul } from "@/lib/scene-model";
 
-export async function getMovies({ query, page }: MovieListParams): Promise<MovieListResponse> {
+export async function getMovies({ query, page, scope }: MovieListParams): Promise<MovieListResponse> {
+  const isKoreanCatalog = !query && scope === "korea";
+  const endpoint = query ? "search/movie" : isKoreanCatalog ? "discover/movie" : "movie/popular";
   const [result, { genres }] = await Promise.all([
-    tmdbRequest(query ? "search/movie" : "movie/popular", movieListSchema, {
-      params: { page: String(page), ...(query ? { query, include_adult: "false" } : {}) },
+    tmdbRequest(endpoint, movieListSchema, {
+      params: {
+        page: String(page),
+        ...(query ? { query, include_adult: "false" } : {}),
+        ...(isKoreanCatalog ? {
+          region: "KR",
+          "release_date.lte": getTodayInSeoul(),
+          sort_by: "popularity.desc",
+          include_adult: "false",
+        } : {}),
+      },
       revalidate: query ? false : 300,
     }),
     tmdbRequest("genre/movie/list", genresSchema, { revalidate: 86_400 }),

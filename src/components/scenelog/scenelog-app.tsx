@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useEffect } from "react";
 import Link from "next/link";
 import { useSupabaseUser } from "@/hooks/use-supabase-user";
 import { useCloudArchive } from "@/hooks/use-cloud-archive";
@@ -24,9 +25,27 @@ function AuthenticatedWorkspace({ user }: { user: User }) {
 
 export function SceneLogApp() {
   const session = useSupabaseUser();
+
+  useEffect(() => {
+    // Here the fragment selects a workspace view. Skip to its main landmark
+    // without replacing the selected view with the global skip link's #main.
+    const skipLink = document.querySelector<HTMLAnchorElement>('a.skip-link[href="#main"]');
+    function skipToWorkspace(event: MouseEvent) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const main = document.getElementById("main");
+      if (!main) return;
+      event.preventDefault();
+      main.tabIndex = -1;
+      main.focus({ preventScroll: true });
+      main.scrollIntoView({ block: "start" });
+    }
+    skipLink?.addEventListener("click", skipToWorkspace);
+    return () => skipLink?.removeEventListener("click", skipToWorkspace);
+  }, []);
+
   // Public reads are independent of session initialization. Only the personal
   // archive is mounted after an authenticated user is available.
   return session.user
     ? <AuthenticatedWorkspace key={session.user.id} user={session.user} />
-    : <GuestWorkspace />;
+    : <GuestWorkspace checkingSession={session.loading} />;
 }

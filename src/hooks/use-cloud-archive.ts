@@ -1,107 +1,218 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
 import type { FilmLog, SceneState } from "@/lib/scene-model";
 import { applyRecord, fromPersonalArchive, toPersonalArchive } from "@/lib/personal-archive";
-import { requestArchive, requestRecord, requestWatchlist } from "@/lib/api/archive";
+import { requestArchive, requestArchiveResource, requestRecord, requestWatchlist } from "@/lib/api/archive";
 import { mergeMovieCatalog, type ArchiveMovie } from "@/lib/archive-movies";
 
+import type { DiscoveryOverview } from "@/types/discovery";
+
+type ArchiveSession = { key: string; controller: AbortController; fullRequest?: Promise<SceneState | null> };
 type Snapshot = { state: SceneState; revision: number; key: string };
 export function useCloudArchive(user: User) {
   const [attempt, setAttempt] = useState(0);
   const userId = user.id;
   const key = `${userId}:${attempt}`;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const current = useRef<Snapshot | null>(null);
+  const [discovery, setDiscovery] = useState<{ key: string; overview: DiscoveryOverview } | null>(null);
+  const currentSnapshotRef = useRef<Snapshot | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
-  const requests = useRef(new Set<AbortController>());
-  const session = useRef<AbortController | null>(null);
+  const isWriteInFlightRef = useRef(false);
+  const pendingRequestControllersRef = useRef(new Set<AbortController>());
+  const sessionRef = useRef<ArchiveSession | null>(null);
+  const needsFullArchive = useRef(false);
+
+  const loadFullArchive = useCallback(async (): Promise<SceneState | null> => {
+    const session = sessionRef.current;
+    if (!session || session.key !== key || session.controller.signal.aborted) return null;
+    const snapshot = currentSnapshotRef.current;
+    if (snapshot?.key === key) return snapshot.state;
+    if (session.fullRequest) return session.fullRequest;
+
+    needsFullArchive.current = true;
+    const { signal } = session.controller;
+    session.fullRequest = requestArchive(userId, signal)
+      .then(result => {
+        if (signal.aborted) return null;
+        const next = { key, revision: result.revision, state: fromPersonalArchive(userId, result.archive) };
+        currentSnapshotRef.current = next;
+        setSnapshot(next);
+        setDiscovery(null);
+        setFailure(null);
+        return next.state;
+      })
+      .catch((error: unknown) => {
+        if (!signal.aborted) setFailure({ key, message: error instanceof Error ? error.message : "개인 기록을 불러오지 못했습니다." });
+        return null;
+      })
+      .finally(() => { session.fullRequest = undefined; });
+    return session.fullRequest;
+  }, [userId, key]);
 
   useEffect(() => {
     const controller = new AbortController();
-    session.current = controller;
-    requestArchive(userId, controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
-      const next = { state: fromPersonalArchive(userId, result.archive), revision: result.revision, key };
-      current.current = next;
-      setSnapshot(next);
-      setFailure(null);
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) setFailure({ key, message: error instanceof Error ? error.message : "개인 기록을 불러오지 못했습니다. 서버 연결을 확인한 후 다시 시도해 주세요." });
-    });
-    const pending = requests.current;
-    return () => { controller.abort(); pending.forEach((request) => request.abort()); };
-  }, [userId, key]);
+    sessionRef.current = { key, controller };
+    const url = new URL(window.location.href);
+    const isDiscoveryEntry = (!url.hash || url.hash === "#discover") && !url.searchParams.has("movie");
+    if (isDiscoveryEntry && !needsFullArchive.current) {
+      requestArchiveResource<DiscoveryOverview>("/api/archive/discovery", userId, controller.signal)
+        .then(overview => {
+          if (controller.signal.aborted || currentSnapshotRef.current?.key === key) return;
+          setDiscovery({ key, overview });
+          setFailure(null);
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) setFailure({ key, message: error instanceof Error ? error.message : "개인 기록 요약을 불러오지 못했습니다." });
+        });
+    } else {
+      void loadFullArchive();
+    }
+    const pending = pendingRequestControllersRef.current;
+    return () => {
+      controller.abort();
+      pending.forEach(request => request.abort());
+    };
+  }, [userId, key, loadFullArchive]);
 
-  async function persist(write: (previous: Snapshot, signal: AbortSignal) => Promise<Snapshot>): Promise<boolean> {
-    const previous = current.current;
-    if (!previous || previous.key !== key || busy.current || session.current?.signal.aborted) return false;
-    busy.current = true;
+  async function applyArchiveChange(
+    write: (previous: Snapshot, signal: AbortSignal) => Promise<Snapshot>,
+  ): Promise<boolean> {
+    const session = sessionRef.current;
+    if (!session || session.key !== key || session.controller.signal.aborted || isWriteInFlightRef.current) {
+      return false;
+    }
+    isWriteInFlightRef.current = true;
     setSaving(true);
     setFailure(null);
     const controller = new AbortController();
-    requests.current.add(controller);
+    pendingRequestControllersRef.current.add(controller);
     try {
+      // A summary is read-only. Mutations always start from the complete, revisioned snapshot.
+      await loadFullArchive();
+      const previous = currentSnapshotRef.current;
+      if (controller.signal.aborted || previous?.key !== key) return false;
       const next = await write(previous, controller.signal);
-      if (controller.signal.aborted) return false;
-      current.current = next;
+      if (controller.signal.aborted) {
+        return false;
+      }
+      currentSnapshotRef.current = next;
       setSnapshot(next);
       return true;
     } catch (error) {
-      if (!controller.signal.aborted) setFailure({ key, message: error instanceof Error ? error.message : "저장하지 못했습니다. 다시 시도해 주세요." });
+      if (!controller.signal.aborted) {
+        setFailure({
+          key,
+          message:
+            error instanceof Error ? error.message : "저장하지 못했습니다. 다시 시도해 주세요.",
+        });
+      }
       return false;
     } finally {
-      busy.current = false;
-      requests.current.delete(controller);
-      if (!controller.signal.aborted) setSaving(false);
+      isWriteInFlightRef.current = false;
+      pendingRequestControllersRef.current.delete(controller);
+      if (!controller.signal.aborted) {
+        setSaving(false);
+      }
     }
   }
-  async function update(fn: (state: SceneState) => SceneState): Promise<boolean> {
-    return persist(async (previous, signal) => {
-      const state = fn(previous.state);
-      if (state.userId !== userId) throw new Error("로그인한 계정은 변경할 수 없습니다.");
+  async function update(transformState: (state: SceneState) => SceneState): Promise<boolean> {
+    return applyArchiveChange(async (previous, signal) => {
+      const state = transformState(previous.state);
+      if (state.userId !== userId) {
+        throw new Error("로그인한 계정은 변경할 수 없습니다.");
+      }
       // Calendar cover selection and other local view state must not upload the whole library.
-      if (state.logs === previous.state.logs && state.watchlist === previous.state.watchlist && state.catalog === previous.state.catalog) {
+      if (
+        state.logs === previous.state.logs &&
+        state.watchlist === previous.state.watchlist &&
+        state.catalog === previous.state.catalog
+      ) {
         return { ...previous, state };
       }
-      const result = await requestArchive(userId, signal, { archive: toPersonalArchive(state), revision: previous.revision });
+      const result = await requestArchive(userId, signal, {
+        archive: toPersonalArchive(state),
+        revision: previous.revision,
+      });
       return { state: fromPersonalArchive(userId, result.archive), revision: result.revision, key };
     });
   }
   async function saveRecord(movie: ArchiveMovie, entry: FilmLog): Promise<boolean> {
-    return persist(async (previous, signal) => {
-      if (entry.userId !== userId) throw new Error("로그인한 계정은 변경할 수 없습니다.");
+    return applyArchiveChange(async (previous, signal) => {
+      if (entry.userId !== userId) {
+        throw new Error("로그인한 계정은 변경할 수 없습니다.");
+      }
       const { userId: owner, ...log } = entry;
       void owner;
-      const merged = mergeMovieCatalog(previous.state.catalog ?? [], [movie]).find(item => item.id === movie.id)!;
-      const result = await requestRecord(userId, signal, { movie: merged, log, revision: previous.revision });
+      const mergedMovie = mergeMovieCatalog(previous.state.catalog ?? [], [movie]).find(
+        (item) => item.id === movie.id,
+      )!;
+      const result = await requestRecord(userId, signal, {
+        movie: mergedMovie,
+        log,
+        revision: previous.revision,
+      });
       return { state: applyRecord(previous.state, result), revision: result.revision, key };
     });
   }
   async function saveWatchlist(movie: ArchiveMovie, saved: boolean): Promise<boolean> {
-    return persist(async (previous, signal) => {
-      const merged = mergeMovieCatalog(previous.state.catalog ?? [], [movie]).find(item => item.id === movie.id)!;
-      const result = await requestWatchlist(userId, signal, saved
-        ? { saved: true, movie: merged, revision: previous.revision }
-        : { saved: false, movieId: movie.id, revision: previous.revision });
+    return applyArchiveChange(async (previous, signal) => {
+      const mergedMovie = mergeMovieCatalog(previous.state.catalog ?? [], [movie]).find(
+        (item) => item.id === movie.id,
+      )!;
+      const result = await requestWatchlist(
+        userId,
+        signal,
+        saved
+          ? { saved: true, movie: mergedMovie, revision: previous.revision }
+          : { saved: false, movieId: movie.id, revision: previous.revision },
+      );
       const state = previous.state;
-      const watchlist = state.watchlist.filter(item => item.userId !== userId || item.movieId !== result.movieId);
+      const watchlist = state.watchlist.filter(
+        (item) => item.userId !== userId || item.movieId !== result.movieId,
+      );
       // Preserve existing order when the requested saved state is already true.
-      const alreadySaved = state.watchlist.some(item => item.userId === userId && item.movieId === result.movieId);
-      return { key, revision: result.revision, state: {
-        ...state,
-        catalog: result.removedMovie ? state.catalog?.filter(item => item.id !== result.movieId)
-          : result.movie ? mergeMovieCatalog(state.catalog ?? [], [result.movie]) : state.catalog,
-        watchlist: result.saved ? alreadySaved ? state.watchlist : [...watchlist, { userId, movieId: result.movieId }] : watchlist,
-      } };
+      const alreadySaved = state.watchlist.some(
+        (item) => item.userId === userId && item.movieId === result.movieId,
+      );
+      let nextCatalog = state.catalog;
+      if (result.removedMovie) {
+        nextCatalog = state.catalog?.filter((movie) => movie.id !== result.movieId);
+      } else if (result.movie) {
+        nextCatalog = mergeMovieCatalog(state.catalog ?? [], [result.movie]);
+      }
+      let nextWatchlist = watchlist;
+      if (result.saved) {
+        nextWatchlist = alreadySaved
+          ? state.watchlist
+          : [...watchlist, { userId, movieId: result.movieId }];
+      }
+      return {
+        key,
+        revision: result.revision,
+        state: {
+          ...state,
+          catalog: nextCatalog,
+          watchlist: nextWatchlist,
+        },
+      };
     });
   }
   return {
-    state: snapshot?.key === key ? snapshot.state : null, update, saveRecord, saveWatchlist, saving,
+    state: snapshot?.key === key ? snapshot.state : null,
+    overview: discovery?.key === key && snapshot?.key !== key ? discovery.overview : undefined,
+    loadFullArchive,
+    update,
+    saveRecord,
+    saveWatchlist,
+    saving,
     error: failure?.key === key ? failure.message : null,
-    reload: () => { if (!busy.current) setAttempt((value) => value + 1); },
+    reload: () => {
+      if (!isWriteInFlightRef.current) {
+        setAttempt((value) => value + 1);
+      }
+    },
   };
 }

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Search, X } from "lucide-react";
 import { MovieCard } from "@/components/movies/movie-card";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 import { useMovies } from "@/hooks/use-movies";
 import styles from "./movie-list.module.css";
 
@@ -44,7 +45,7 @@ export function MovieList() {
         {loading ? "영화를 불러오는 중입니다…" : data ? `${criteria.query ? `“${criteria.query}” 검색 결과` : "TMDB 인기 영화"} · ${data.pagination.totalResults.toLocaleString("ko-KR")}편` : "영화 정보를 불러오지 못했습니다."}
       </p>
       <div aria-busy={loading}>
-        {loading && <div className={styles.empty}><p>잠시만 기다려 주세요.</p></div>}
+        {loading && <ContentSkeleton variant="posters" label="영화를 불러오는 중"/>}
         {result?.status === "error" && (
           <div className={styles.empty} role="alert">
             <h3>영화를 불러올 수 없어요</h3>

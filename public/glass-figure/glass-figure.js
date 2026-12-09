@@ -37,10 +37,11 @@
   var CSS = [
     '.gf-root{position:relative;overflow:hidden;touch-action:pan-y;background:#ebe8fb;--gf-ink:#0d0f2e;--gf-muted:#595d85;--gf-accent:#ff8a1f;-webkit-user-select:none;user-select:none}',
     '.gf-root [hidden]{display:none!important}',
-    '.gf-root>canvas{display:block;width:100%;height:100%}',
+    '.gf-root>canvas{display:block;width:100%;height:100%;transition:filter .18s ease-out}',
+    '@media(prefers-reduced-motion:reduce){.gf-root>canvas{transition:none}}',
     '.gf-root.gf-open{cursor:grab;touch-action:none}',
     '.gf-root.gf-open:active{cursor:grabbing}',
-    '.gf-ring{position:absolute;left:0;top:0;width:0;height:0;perspective:1500px;transform-style:preserve-3d;pointer-events:none;z-index:1}',
+    '.gf-ring{position:absolute;left:50%;top:62%;width:0;height:0;perspective:1500px;transform-style:preserve-3d;pointer-events:none;z-index:1}',
     '.gf-card{position:absolute;left:0;top:0;box-sizing:border-box;width:var(--cw,220px);height:var(--ch,310px);display:flex;flex-direction:column;padding:calc(var(--cw,220px)*.085) calc(var(--cw,220px)*.09);border-radius:20px;background:linear-gradient(160deg,rgba(255,255,255,.82),rgba(255,255,255,.5));color:var(--gf-ink);box-shadow:inset 0 0 0 1px rgba(255,255,255,.95),0 34px 60px -34px rgba(40,44,130,.45);will-change:transform,opacity;opacity:0;pointer-events:auto}',
     '.gf-card small{font-size:calc(var(--cw,220px)*.046);font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--gf-muted);font-variant-numeric:tabular-nums}',
     '.gf-card b{margin-top:7%;font-size:calc(var(--cw,220px)*.135);font-weight:400;letter-spacing:-.035em;line-height:1.06;text-wrap:balance}',
@@ -71,8 +72,9 @@
     var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     var listeners = [], observers = [], dead = false;
     function on(t, type, fn, o) { t.addEventListener(type, fn, o); listeners.push([t, type, fn, o]); }
-    var fig = { yaw: 0, pitch: 0, vy: 0, vp: 0, ty: 0, tp: 0, pulse: 0, last: -1e9, used: false, slide: 0.9, g: -1, s0: 0, s1: 0, mode: 'side', queue: null, taps: 0, lastTap: -1e9 };
-    function nod() { fig.vp -= 5.5; fig.pulse = 1; }
+    var fig = { yaw: 0, pitch: 0, vy: 0, vp: 0, ty: 0, tp: 0, pulse: 0, last: -1e9, used: false, slide: 0.9, gestureElapsedSeconds: -1, initialSlide: 0, contactSlide: 0, mode: 'side', queue: null, taps: 0, lastTap: -1e9 };
+    function pulse() { fig.pulse = 1; fig.last = performance.now(); kick(); }
+    function nod() { fig.vp -= 5.5; pulse(); }
 
     var gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'default' });
     if (!gl) { hint.hidden = true; canvas.style.background = 'linear-gradient(180deg,#ebe8fb,#cfd5f8)'; return null; }
@@ -159,12 +161,14 @@
     '  d=smin(d,ell(q-vec3(.07,.1,-.2),vec3(.095,.06,.1)),.06);',
     '  return d;}',
     'float brainAt(vec3 h){float bb=length(h-vec3(0.,.02,-.06))-.56;if(bb>.08)return bb;return sdBrain(h);}',
+    'float lensOpening(vec2 lensPoint){',
+    '  vec2 edge=abs(lensPoint)-vec2(.07,.03);',
+    '  return length(max(edge,0.))+min(max(edge.x,edge.y),0.)-.022;}',
     'float sdGl(vec3 p){',
     '  p.y+=.05*uSlide;p.z-=.022*uSlide;',
     '  vec3 q=vec3(abs(p.x),p.y,p.z);',
     '  float zc=.472-q.x*q.x*1.1;',
-    '  vec2 w=abs(q.xy-vec2(.155,-.01))-vec2(.07,.03);',
-    '  float r2=length(max(w,0.))+min(max(w.x,w.y),0.)-.022;',
+    '  float r2=lensOpening(q.xy-vec2(.155,-.01));',
     '  float band=abs(r2-.011)-.011;',
     '  vec2 bw=abs(q.xy-vec2(0.,.024))-vec2(.045,.018);',
     '  band=min(band,length(max(bw,0.))+min(max(bw.x,bw.y),0.));',
@@ -194,14 +198,34 @@
     '  c+=vec3(.8)*smoothstep(.86,.99,d.y);',
     '  c+=vec3(1.3)*smoothstep(.05,.0,abs(d.x+.2)-.12)*smoothstep(.04,.0,abs(d.y-.25)-.16)*step(.2,d.z);',
     '  return c;}',
-    'vec3 shadeG(vec3 n,vec3 rd){',
+    'vec3 shadeFrame(vec3 hit,vec3 rd){',
+    '  vec3 n=nGl(hit);',
     '  vec3 L=normalize(vec3(-.45,.6,.66));',
     '  float dif=clamp(dot(n,L),0.,1.);',
     '  vec3 c=uAccent*(.62+.5*dif);',
     '  float f=.04+.96*pow(1.-max(dot(n,-rd),0.),5.);',
     '  c=mix(c,env(reflect(rd,n)),f*.55+.05);',
     '  c+=vec3(1.)*pow(max(dot(reflect(rd,n),L),0.),50.)*.55;',
-    '  return c;}',
+    '  vec3 framePoint=toHead(hit);',
+    '  vec2 pinOffset=vec2(abs(framePoint.x)-.252,framePoint.y+.05*uSlide-.026);',
+    '  float rivet=1.-smoothstep(.005,.011,length(pinOffset));',
+    '  return mix(c,vec3(.94,.82,.66)*(.66+.42*dif),rivet);}',
+    // A single plane per pair of lenses catches the light without a second ray march.
+    'vec3 coatLenses(vec3 color,vec3 ray,float surfaceDistance){',
+    '  vec3 origin=toHead(RO);',
+    '  vec3 direction=toHead(RO+ray)-origin;',
+    '  if(direction.z>=-.001)return color;',
+    '  float distanceToLens=(.446+.022*uSlide-origin.z)/direction.z;',
+    '  if(distanceToLens<=0.||distanceToLens>=surfaceDistance)return color;',
+    '  vec2 hit=origin.xy+direction.xy*distanceToLens;',
+    '  vec2 lensPoint=vec2(abs(hit.x)-.155,hit.y+.05*uSlide+.01);',
+    '  float edge=lensOpening(lensPoint);',
+    '  if(edge>=0.)return color;',
+    '  float stripe=hit.y+.05*uSlide+hit.x*.36+direction.x*.18;',
+    '  float glint=1.-smoothstep(.003,.019,abs(stripe));',
+    '  float coverage=1.-smoothstep(-.006,0.,edge);',
+    '  vec3 coated=mix(color,vec3(.58,.75,.9),.14);',
+    '  return mix(color,mix(coated,vec3(.96,.98,1.),.32*glint),coverage);}',
     'void main(){',
     '  cH=cos(uLook);sH=sin(uLook);cT=cos(uLook*.22);sT=sin(uLook*.22);',
     '  vec2 uvA=(gl_FragCoord.xy*2.-uRes)/uRes.y;',
@@ -211,7 +235,7 @@
     '  float t=2.1,minD=1e3,d=1.;',
     '  float mat=0.;',
     '  for(int i=0;i<76;i++){vec3 pp=RO+rd*t;d=sdBody(pp);float g=glAt(pp);mat=0.;if(g<d){d=g;mat=1.;}minD=min(minD,d);if(d<.0016||t>6.5)break;t+=d;}',
-    '  if(d<.0016&&mat>.5){col=shadeG(nGl(RO+rd*t),rd);}else if(d<.0016){',
+    '  if(d<.0016&&mat>.5){col=shadeFrame(RO+rd*t,rd);}else if(d<.0016){',
     '    vec3 p=RO+rd*t;vec3 n=nBody(p);',
     '    float ndv=max(dot(n,-rd),0.);',
     '    float F=.045+.955*pow(1.-ndv,3.4);',
@@ -230,9 +254,8 @@
     '    if(hitB){',
     '      vec3 h=toHead(x);vec3 nb=nBrain(h);',
     '      float dif=clamp(dot(nb,normalize(vec3(-.45,.55,.7))),0.,1.);',
-    '      float cav=1.;',
     '      vec3 bc=mix(vec3(.90,.52,.66),vec3(1.,.76,.84),dif*.75+.25);',
-    '      bc*=mix(.90,1.,cav);',
+    '      bc*=mix(.90,1.,folds(h));',
     '      bc*=1.+uPulse*.3;',
     '      vec3 rh=toHead(x+rr)-h;',
     '      float al=smoothstep(.0,.6,dot(nb,-rh))*.58;',
@@ -250,7 +273,7 @@
     '        float t2=.05,d3=1.,m3=0.;vec3 x2=x;',
     '        for(int j=0;j<28;j++){x2=x+d2*t2;d3=sdBody(x2);float g=glAt(x2);m3=0.;if(g<d3){d3=g;m3=1.;}if(d3<.003||t2>2.5)break;t2+=d3;}',
     '        if(d3<.003){',
-    '          if(m3>.5){inner=shadeG(nGl(x2),d2);}',
+    '          if(m3>.5){inner=shadeFrame(x2,d2);}',
     '          else{vec3 n3=nBody(x2);float f3=.05+.95*pow(1.-max(dot(n3,-d2),0.),3.4);inner=mix(bg(uvA)*vec3(.76,.86,.97),env(reflect(d2,n3)),f3);}',
     '        }',
     '      }',
@@ -268,6 +291,7 @@
     '  }else{',
     '    col=mix(col,vec3(.80,.84,1.),smoothstep(.014,0.,minD)*.55);',
     '  }',
+    '  col=coatLenses(col,rd,d<.0016?t:6.5);',
     '  col+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;',
     '  gl_FragColor=vec4(col,1.);',
     '}'
@@ -299,29 +323,44 @@
     ['uRes', 'uTime', 'uLook', 'uShift', 'uPulse', 'uBreath', 'uZoom', 'uHand', 'uSlide', 'uE', 'uW', 'uHc', 'uH[0]', 'uAccent'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
 
     /* ---------- sizing with adaptive resolution ---------- */
-    var coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-    // Ray marching is expensive per pixel. Start within budget instead of waiting
-    // for dozens of overloaded frames before reducing a Retina-sized buffer.
-    var scale = Math.min(window.devicePixelRatio || 1, 1);
-    var pixelBudget = coarse ? 200000 : 360000;
+    var hasCoarsePointer = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    var hasFinePointer = window.matchMedia && matchMedia('(pointer: fine)').matches;
+    var maxPixelRatio = hasFinePointer ? 1.25 : 1;
+    var basePixelBudget = hasCoarsePointer ? 200000 : 360000;
+    // Raising both buffer dimensions increases the ray-marched pixel count quadratically.
+    var pixelBudget = basePixelBudget * maxPixelRatio * maxPixelRatio;
     var rect = { left: 0, top: 0, width: 1, height: 1 }, shift = 0, shift0 = 0, zoom = 1;
+    var cardRadius = 300;
+    var sceneNeedsDraw = true;
     function resize() {
       rect = stage.getBoundingClientRect();
-      var w = Math.max(rect.width, 1), h = Math.max(rect.height, 1);
-      var s = Math.min(scale, Math.sqrt(pixelBudget / (w * h)));
-      var width = Math.max(2, Math.floor(w * s)), height = Math.max(2, Math.floor(h * s));
+      var stageWidth = Math.max(rect.width, 1);
+      var stageHeight = Math.max(rect.height, 1);
+      var budgetScale = Math.sqrt(pixelBudget / (stageWidth * stageHeight));
+      var renderScale = Math.min(window.devicePixelRatio || 1, maxPixelRatio, budgetScale);
+      var width = Math.max(2, Math.floor(stageWidth * renderScale));
+      var height = Math.max(2, Math.floor(stageHeight * renderScale));
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       gl.viewport(0, 0, canvas.width, canvas.height);
-      zoom = opts.zoom || (w / h > 1.05 ? 1 : 1.22);
-      shift0 = (opts.offsetX || 0) * (w / h); shift = shift0;         // offsetX: -1..1, where the figure sits sideways (0 = centre)
+      sceneNeedsDraw = true;
+      var widthRatio = stageWidth > 700 ? 0.2 : (opts.cardWidth || 0.44);
+      var cardWidth = Math.max(130, Math.min(300, stageWidth * widthRatio));
+      cardRadius = cardWidth * 3.1;
+      ring.style.setProperty('--cw', cardWidth.toFixed(1) + 'px');
+      ring.style.setProperty('--ch', Math.min(cardWidth * 1.42, stageHeight * 0.58).toFixed(1) + 'px');
+      var aspectRatio = stageWidth / stageHeight;
+      zoom = opts.zoom || (aspectRatio > 1.05 ? 1 : 1.22);
+      shift0 = (opts.offsetX || 0) * aspectRatio;
+      shift = shift0;
       setHint();
+      kick();
     }
     function setHint() {
       var open = deck && deck.open;
       hintText.textContent = open
         ? 'Drag sideways \u00b7 swipe down to close'
-        : (coarse ? 'Tap the head or the glasses' : 'Click the head or the glasses');
+        : (hasCoarsePointer ? 'Tap the head or the glasses' : 'Click the head or the glasses');
     }
     resize();
     on(window, 'resize', resize);
@@ -329,7 +368,7 @@
 
     /* ---------- pointer / touch: the head looks toward it ---------- */
     /* ---------- glasses: where they are on screen, and the push-up gesture ---------- */
-    var GEST = 2.1;                                   // seconds for the whole hand gesture
+    var gestureDurationSeconds = 1.25;
     function glassesAt() {                            // screen position + size of the glasses
       var s = fig.slide, lx = 0, ly = -0.05 * s + 0.55, lz = 0.47 + 0.022 * s + 0.02;
       var cp = Math.cos(fig.pitch), sp = Math.sin(fig.pitch), cy = Math.cos(fig.yaw), sy = Math.sin(fig.yaw);
@@ -347,9 +386,16 @@
     function pushGlasses(now) {
       fig.taps = (now - fig.lastTap < TAPWIN) ? fig.taps + 1 : 1; fig.lastTap = now;
       var mode = fig.taps >= 3 ? 'mid' : 'side';      // 3+ taps in a row: middle finger on the bridge
-      if (fig.g < 0) startGesture(mode); else if (mode === 'mid') fig.queue = mode;
+      if (fig.gestureElapsedSeconds < 0) startGesture(mode); else if (mode === 'mid') fig.queue = mode;
     }
-    function startGesture(mode) { fig.g = 0; fig.mode = mode; fig.s0 = fig.slide; fig.s1 = Math.max(fig.slide, 0.6); fig.queue = null; }
+    function startGesture(mode) {
+      fig.gestureElapsedSeconds = 0;
+      fig.mode = mode;
+      fig.initialSlide = fig.slide;
+      fig.contactSlide = Math.max(fig.slide, 0.6);
+      fig.queue = null;
+      kick();
+    }
     function ease(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
     function add(a, b, k) { return [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]; }
     function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -420,9 +466,14 @@
       return { E: E, W: W, C: C };
     }
     var accent = [parseInt(accentHex.slice(0, 2), 16) / 255, parseInt(accentHex.slice(2, 4), 16) / 255, parseInt(accentHex.slice(4, 6), 16) / 255];
+    gl.uniform3fv(U.uAccent, accent);
+    var restPoseUploaded = false;
 
-    /* ---------- memory cards: tap the head, the figure blurs and cards rise into a slow curved row ---------- */
-    var deck = { open: !!opts.startOpen, t: opts.startOpen ? 1 : 0, rot: 0, v: 0, R: 300, els: [], was: null, pull: 0, drift: 0.03, driftNow: 0.03 };   // drift: slow rad/s; its sign follows the last sideways swipe
+    /* ---------- memory cards ---------- */
+    var deck = {
+      open: !!opts.startOpen, progress: opts.startOpen ? 1 : 0, rotation: 0,
+      angularVelocity: 0, pull: 0, els: [], was: null
+    };
     function setCards(list) {                         // [{ label, title, lines: [..] }]
       ring.textContent = ''; deck.els = [];
       (list || []).forEach(function (m) {
@@ -433,49 +484,68 @@
         (m.lines || []).slice(0, 4).forEach(function (t) { var li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
         el.appendChild(sm); el.appendChild(bb); el.appendChild(ul); ring.appendChild(el); deck.els.push(el);
       });
+      if (deck.open) kick();
+    }
+    function setDeckOpen(open) {
+      if (deck.open === open) return;
+      cancelPress();
+      deck.open = open;
+      if (open) deck.pull = 0;
+      kick();
     }
     setCards(opts.cards || SAMPLE_CARDS);
     function onHead(cx, cy) { var g = glassesAt(); return Math.hypot(cx - g.x, cy - (g.y - 0.12 * g.u)) < 0.5 * g.u; }
-    function backOut(p) { var q = p - 1; return 1 + 2.2 * q * q * q + 1.2 * q * q; }
-    function updateCards(dt) {
-      var N = deck.els.length, i, wide = stage.clientWidth > 700;
-      deck.t = Math.max(0, Math.min(1, deck.t + (deck.open ? dt / 1.1 : -dt / 0.6)));
-      var k = ease(deck.t);
-      shift = shift0 * (1 - k);                        // the figure slides to the centre while the cards are out
+    function updateCards(elapsedSeconds) {
+      if (!deck.open && deck.progress === 0 && deck.was === false) return;
+      var count = deck.els.length;
+      var target = deck.open && count ? 1 : 0;
+      if (reduce || !count) deck.progress = target;
+      else {
+        var durationSeconds = deck.open ? 0.32 : 0.20;
+        var step = elapsedSeconds / durationSeconds;
+        deck.progress += Math.max(-step, Math.min(step, target - deck.progress));
+      }
+      shift = shift0 * (1 - ease(deck.progress));
       if (deck.was !== deck.open) {
-        deck.was = deck.open; stage.classList.toggle('gf-open', deck.open);
+        deck.was = deck.open;
+        stage.classList.toggle('gf-open', deck.open);
         setHint();
         if (deck.open) hint.classList.remove('is-used');
         if (opts.onToggle) opts.onToggle(deck.open);
       }
-      canvas.style.filter = k > 0.01 ? 'blur(' + (k * blurMax).toFixed(1) + 'px)' : '';
-      if (deck.t <= 0) { if (!ring.hidden) ring.hidden = true; return; }
-      if (ring.hidden) ring.hidden = false;
-      deck.v *= Math.exp(-dt * 3);
-      if (!press || press.axis !== 'y') deck.pull *= Math.exp(-dt * 14);   // let go without closing: cards settle back
-      var q = deck.open ? 0 : 1 - deck.t;                                   // 0..1 while the cards are flying away
-      deck.driftNow += (deck.drift - deck.driftNow) * Math.min(1, dt * 3);   // ease into the new direction instead of snapping
-      if (!press) deck.rot += dt * deck.driftNow + deck.v * dt;   // very slow drift (in the direction of the last swipe), plus whatever the last drag left
-      var r = stage.getBoundingClientRect();
-      var cw = Math.max(130, Math.min(300, r.width * (wide ? 0.2 : (opts.cardWidth || 0.44)))), ch = Math.min(cw * 1.42, r.height * 0.58);
-      var R = cw * 3.1, step = Math.min(1.07 * cw / R, 6.2832 / Math.max(N, 1)), span = Math.max(N * step, 3.2); deck.R = R;   // wide radius = gentle curve; many cards squeeze together instead of wrapping onto each other
-      ring.style.left = (r.width / 2) + 'px'; ring.style.top = (r.height * 0.62) + 'px';
-      ring.style.setProperty('--cw', cw.toFixed(1) + 'px'); ring.style.setProperty('--ch', ch.toFixed(1) + 'px');
-      for (i = 0; i < N; i++) {
-        var a = i * step + deck.rot; a = a - span * Math.round(a / span);   // 0 = front; cards wrap around out of sight
-        var c = Math.cos(a), p = deck.open ? Math.max(0, Math.min(1, deck.t * 1.6 - Math.abs(a) / 1.5 * 0.6)) : 1, e = p <= 0 ? 0 : backOut(p);
-        var vis = Math.max(0, Math.min(1, (c - 0.12) / 0.3)), el = deck.els[i];
-        var rnd = Math.sin(i * 12.9898) * 43758.5453; rnd = (rnd - Math.floor(rnd)) * 2 - 1;      // fixed -1..1 per card
-        var qi = Math.max(0, Math.min(1, q * 1.5 - (rnd + 1) * 0.2)), fly = qi * qi;
-        var dy = (1 - e) * ch * 0.95 + deck.pull * 0.85 + fly * r.height * (1.1 + 0.4 * rnd);
-        el.style.opacity = (Math.min(1, p * 1.8) * vis * (1 - qi * qi)).toFixed(3);
-        el.style.transform = 'translate(-50%,-50%) translate(' + (fly * rnd * 260).toFixed(1) + 'px,' + dy.toFixed(1) + 'px) translateZ(' + (-R).toFixed(1) + 'px) rotateY(' +
-          ((a + (1 - ease(p)) * 0.5 * (a < 0 ? -1 : 1)) * 57.2958).toFixed(2) + 'deg) translateZ(' + R.toFixed(1) + 'px) rotateZ(' + (fly * rnd * 38 + deck.pull * rnd * 0.03).toFixed(2) + 'deg)';
+      var filter = target && blurMax ? 'blur(' + blurMax + 'px)' : '';
+      if (canvas.style.filter !== filter) canvas.style.filter = filter;
+      if (ring.hidden !== (deck.progress === 0)) ring.hidden = deck.progress === 0;
+      if (ring.hidden) return;
+
+      if (!press) {
+        var decay = Math.exp(-elapsedSeconds * 8);
+        deck.rotation += deck.angularVelocity * (1 - decay) / 8;
+        deck.angularVelocity *= decay;
+        if (Math.abs(deck.angularVelocity) < 0.02) deck.angularVelocity = 0;
+        deck.pull *= Math.exp(-elapsedSeconds * 16);
+        if (deck.pull < 0.5) deck.pull = 0;
+      }
+      var spacing = Math.min(1.07 / 3.1, 2 * Math.PI / count);
+      var span = Math.max(count * spacing, 3.2);
+      for (var index = 0; index < count; index++) {
+        var angle = index * spacing + deck.rotation;
+        angle -= span * Math.round(angle / span);
+        var visibility = Math.max(0, Math.min(1, (Math.cos(angle) - 0.12) / 0.3));
+        var stagger = Math.min(0.16, Math.abs(angle) * 0.12);
+        var progress = Math.max(0, (deck.progress - stagger) / (1 - stagger));
+        var remaining = Math.pow(1 - progress, 3);
+        var lift = remaining * 46 + deck.pull * 0.85;
+        var degrees = (angle + remaining * 0.12 * Math.sign(angle)) * 180 / Math.PI;
+        var tile = deck.els[index];
+        tile.style.opacity = (visibility * (1 - remaining)).toFixed(3);
+        tile.style.transform = 'translate(-50%,-50%) translateY(' + lift.toFixed(2) + 'px) translateZ(' +
+          (-cardRadius) + 'px) rotateY(' + degrees.toFixed(2) + 'deg) translateZ(' + cardRadius + 'px)';
       }
     }
 
     function aim(cx, cy) {
-      if (dead || !visible || document.hidden || fig.g >= 0) return;
+      if (dead || !visible || document.hidden || fig.gestureElapsedSeconds >= 0) return;
       var r = stage.getBoundingClientRect();
       var hx = r.left + r.width / 2 + shift * r.height / 2;
       var hy = r.top + r.height * (1 - 0.304 * zoom) / 2;
@@ -484,91 +554,226 @@
       fig.ty = Math.max(-1, Math.min(1, nx)) * 0.85;
       fig.tp = -Math.max(-1, Math.min(1, ny)) * 0.5;
       fig.last = performance.now();
+      kick();
       if (!fig.used) { fig.used = true; hint.classList.add('is-used'); }
     }
-    on(window, 'pointermove', function (e) {
+    on(stage, 'pointermove', function (e) {
+      if (deck.open) return;
       if (!visible || document.hidden || e.pointerType === 'touch') return;
       aim(e.clientX, e.clientY);
       stage.style.cursor = onGlasses(e.clientX, e.clientY) ? 'pointer' : '';
     }, { passive: true });
-    on(window, 'touchstart', function (e) { var t = e.touches[0]; if (t) aim(t.clientX, t.clientY); }, { passive: true });
-    on(window, 'touchmove', function (e) { var t = e.touches[0]; if (t) aim(t.clientX, t.clientY); }, { passive: true });
     var press = null;
+    function clearPress() {
+      var previous = press;
+      press = null;
+      if (previous && stage.hasPointerCapture(previous.pointerId)) stage.releasePointerCapture(previous.pointerId);
+    }
+    function cancelPress() {
+      clearPress();
+      deck.angularVelocity = 0;
+      if (deck.pull) kick();
+    }
     on(window, 'pointerdown', function (e) {
+      if (!e.isPrimary || e.button !== 0 || (press && press.pointerId !== e.pointerId)) return;
       if (!stage.contains(e.target) || e.target.closest('button, a, input, textarea, select')) return;
-      press = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0, axis: null, vy: 0, t: performance.now() };
-      aim(e.clientX, e.clientY);
+      press = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0, axis: null, vy: 0, t: performance.now() };
+      if (deck.open) deck.angularVelocity = 0;
+      else aim(e.clientX, e.clientY);
     }, { passive: true });
     on(window, 'pointermove', function (e) {
-      if (!press || !deck.open) return;
-      var dx = e.clientX - press.lx, dy = e.clientY - press.ly, now = performance.now();
-      press.vy = press.vy * 0.5 + dy / Math.max(1, now - press.t) * 0.5; press.t = now;
-      press.lx = e.clientX; press.ly = e.clientY; press.moved += Math.abs(dx) + Math.abs(dy);
-      if (!press.axis && press.moved > 10) press.axis = Math.abs(e.clientY - press.y) > Math.abs(e.clientX - press.x) ? 'y' : 'x';
-      if (press.axis === 'x') { deck.rot += dx / deck.R; deck.v = deck.v * 0.6 + dx / deck.R * 24; if (dx) deck.drift = (dx > 0 ? 1 : -1) * Math.abs(deck.drift); }   // sideways: turn the row; keep drifting the way it was swiped
+      if (!press || e.pointerId !== press.pointerId) return;
+      if (e.pointerType !== 'touch' && !(e.buttons & 1)) { cancelPress(); return; }
+      var totalX = e.clientX - press.x;
+      var totalY = e.clientY - press.y;
+      press.moved = Math.max(press.moved, Math.hypot(totalX, totalY));
+      if (!deck.open) return;
+      var now = performance.now();
+      var dx = e.clientX - press.lx;
+      var dy = e.clientY - press.ly;
+      var elapsedMs = Math.max(1, now - press.t);
+      press.vy = press.vy * 0.5 + dy / elapsedMs * 0.5;
+      press.t = now;
+      press.lx = e.clientX;
+      press.ly = e.clientY;
+      if (!press.axis && press.moved > 8) {
+        dx = totalX;
+        press.axis = Math.abs(totalY) > Math.abs(totalX) ? 'y' : 'x';
+        // Capture after the drag threshold so a plain click still targets the card.
+        if (e.pointerType !== 'touch') stage.setPointerCapture(e.pointerId);
+      }
+      if (press.axis === 'x') {
+        var rotationDelta = dx / cardRadius;
+        deck.rotation += rotationDelta;
+        if (e.pointerType === 'touch' && !reduce) {
+          var speed = Math.max(-4, Math.min(4, rotationDelta * 1000 / elapsedMs));
+          deck.angularVelocity += (speed - deck.angularVelocity) * (1 - Math.exp(-elapsedMs / 40));
+        }
+      }
+      kick();
       if (press.axis === 'y') deck.pull = Math.max(0, e.clientY - press.y);                            // downward: cards follow the finger
     }, { passive: true });
     on(window, 'pointerup', function (e) {
-      var p = press; press = null;
-      if (!p) return;
-      if (p.axis === 'y' && deck.open && (deck.pull > 90 || (p.vy > 0.8 && deck.pull > 30))) { deck.open = false; return; }   // pulled down far or fast: fling the cards away
-      if (p.moved > 8) return;                                                             // that was a drag, not a tap
-      var ce = deck.open && e.target.closest ? e.target.closest('.gf-card') : null;
-      if (ce) { if (opts.onCardClick) opts.onCardClick(deck.els.indexOf(ce)); return; }       // tap a card
+      if (!press || e.pointerId !== press.pointerId) return;
+      if (e.button !== 0) { cancelPress(); return; }
+      var endedPress = press;
+      clearPress();
+      if (endedPress.axis) {
+        if (reduce || performance.now() - endedPress.t > 80) deck.angularVelocity = 0;
+        kick();
+      }
+      if (endedPress.axis === 'y' && deck.open && (deck.pull > 90 || (endedPress.vy > 0.8 && deck.pull > 30))) {
+        setDeckOpen(false);
+        return;
+      }
+      var releaseDistance = Math.hypot(e.clientX - endedPress.x, e.clientY - endedPress.y);
+      if (endedPress.moved > 8 || releaseDistance > 8 || !stage.contains(e.target)) return;
+      var tappedCard = deck.open && e.target.closest('.gf-card');
+      if (tappedCard) {
+        if (opts.onCardClick) opts.onCardClick(deck.els.indexOf(tappedCard));
+        return;
+      }
+      if (deck.open) return;
       if (onGlasses(e.clientX, e.clientY)) { pushGlasses(performance.now()); return; }     // tap the glasses: the hand pushes them up
-      if (onHead(e.clientX, e.clientY) && !deck.open) { deck.open = true; deck.pull = 0; } // tap the head: cards rise
-      fig.pulse = 1;                                                                       // and the brain lights up
+      if (onHead(e.clientX, e.clientY)) setDeckOpen(true);
+      pulse();
     }, { passive: true });
-    on(window, 'pointercancel', function () { press = null; }, { passive: true });
-    on(window, 'keydown', function (e) { if (e.key === 'Escape') deck.open = false; });
+    function cancelMatchingPress(e) {
+      if (press && e.pointerId === press.pointerId) cancelPress();
+    }
+    on(window, 'pointercancel', cancelMatchingPress, { passive: true });
+    on(stage, 'lostpointercapture', cancelMatchingPress, { passive: true });
+    on(window, 'blur', cancelPress);
+    on(window, 'keydown', function (e) { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setDeckOpen(false); });
 
     /* ---------- loop ---------- */
-    var visible = !window.IntersectionObserver, running = false, prev = null, slow = 0, frames = 0, raf = 0;
-    function stop() { cancelAnimationFrame(raf); raf = 0; running = false; prev = null; }
-    function syncVisibility() { if (!visible || document.hidden) stop(); else kick(); }
+    var visible = !window.IntersectionObserver, running = false, raf = 0;
+    var supportedFps = reduce ? 30 : 60;
+    var scheduledFps = 0;
+    var lastDrawMs = null;
+    var nextDrawMs = 0;
+    var sampleFrames = 0;
+    var sampleDurationMs = 0;
+    var retry60FpsAtMs = 0;
+    function stop() {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      running = false;
+      lastDrawMs = null;
+      scheduledFps = 0;
+    }
+    function syncVisibility() {
+      if (!visible || document.hidden) { cancelPress(); stop(); }
+      else kick();
+    }
     if (window.IntersectionObserver) { var io = new IntersectionObserver(function (en) { visible = en[0].isIntersecting; syncVisibility(); }); io.observe(stage); observers.push(io); }
     on(document, 'visibilitychange', syncVisibility);
     on(canvas, 'webglcontextlost', function () { stop(); dead = true; });
-    function kick() { if (!dead && !running && visible && !document.hidden) { running = true; prev = null; raf = requestAnimationFrame(frame); } }
+    function kick() { if (!dead && !running && visible && !document.hidden) { running = true; raf = requestAnimationFrame(frame); } }
+
+    function adaptToFrameTime(now, elapsedMs, intervalMs) {
+      // One stalled browser callback should not lower quality for a whole scene.
+      sampleDurationMs += Math.min(elapsedMs, intervalMs * 3);
+      sampleFrames++;
+      if (sampleFrames < 24) return;
+      var averageFrameMs = sampleDurationMs / sampleFrames;
+      sampleFrames = 0;
+      sampleDurationMs = 0;
+
+      if (averageFrameMs > intervalMs * 1.25) {
+        retry60FpsAtMs = now + 10000;
+        if (scheduledFps === 60) {
+          supportedFps = 30;
+        } else if (pixelBudget > 90000) {
+          pixelBudget = Math.max(90000, Math.floor(pixelBudget * 0.7));
+          resize();
+        }
+      } else if (!reduce && supportedFps === 30 && now >= retry60FpsAtMs && averageFrameMs < intervalMs * 1.1) {
+        supportedFps = 60;
+      }
+    }
 
     function frame(now) {
       if (dead || !visible || document.hidden) { stop(); return; }
-      // 30 fps while interacting, 15 fps for the subtle idle pose. A 120/144 Hz
-      // desktop should not submit more shader work than a 60 Hz display.
-      var idle = !deck.open && deck.t <= 0 && fig.g < 0 && now - fig.last > 3000;
-      var interval = 1000 / (idle ? 15 : 30);
-      var elapsed = prev === null ? interval : now - prev;
-      if (elapsed < interval - 0.5) { raf = requestAnimationFrame(frame); return; }
-      var dt = Math.min(elapsed / 1000, 0.05); prev = now;
-      var time = now / 1000;
-
-      // idle: after 3s without input, look around slowly
-      if (now - fig.last > 3000 && !reduce) {
-        fig.ty = Math.sin(time * 0.45) * 0.42 + Math.sin(time * 0.17) * 0.12;
-        fig.tp = Math.sin(time * 0.31) * 0.10 - 0.02;
+      var hasPersonalCards = deck.els.length > 0 && (deck.open || deck.progress > 0);
+      var targetFps = hasPersonalCards && !reduce ? 60 : supportedFps;
+      var intervalMs = 1000 / targetFps;
+      if (scheduledFps !== targetFps) {
+        scheduledFps = targetFps;
+        nextDrawMs = lastDrawMs === null ? now : lastDrawMs + intervalMs;
+        sampleFrames = 0;
+        sampleDurationMs = 0;
       }
+      if (now + 0.5 < nextDrawMs) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      // Keep deadlines on the target cadence even when display refreshes don't divide evenly.
+      var intervalsDue = 1 + Math.floor((now + 0.5 - nextDrawMs) / intervalMs);
+      nextDrawMs += intervalsDue * intervalMs;
+      var elapsedMs = lastDrawMs === null ? intervalMs : now - lastDrawMs;
+      var dt = Math.min(elapsedMs / 1000, 0.05);
+      lastDrawMs = now;
+      var time = now / 1000;
+      var previousShift = shift;
+      updateCards(elapsedMs / 1000);
+      var deckInTransition = hasPersonalCards && deck.progress !== (deck.open ? 1 : 0);
+      var cardsMoving = deckInTransition || (deck.open && (press ? now - press.t < 80 : deck.angularVelocity !== 0 || deck.pull !== 0));
+      // The cards are DOM layers. Only re-render the figure behind them if its image has changed.
+      if (hasPersonalCards && !sceneNeedsDraw && shift === previousShift && fig.gestureElapsedSeconds < 0) {
+        if (cardsMoving) raf = requestAnimationFrame(frame);
+        else stop();
+        return;
+      }
+
       // glasses slip down slowly; the gesture pushes them back up
       var hand = 0;
-      if (fig.g >= 0) {
-        fig.g += dt; var u = fig.g / GEST;
-        if (u < 0.38) { hand = ease(u / 0.38); fig.slide = fig.s0 + (fig.s1 - fig.s0) * hand; }
-        else if (u < 0.58) { hand = 1; fig.slide = fig.s1 * (1 - ease((u - 0.38) / 0.2)); }
-        else if (u < 0.68) { hand = 1; fig.slide = 0; }
-        else hand = 1 - ease((u - 0.68) / 0.32);
-        if (u < 0.75) { fig.ty = 0; fig.tp = -0.03; fig.last = now; }
-        if (u >= 1) { fig.g = -1; hand = 0; if (fig.queue) startGesture(fig.queue); }
+      if (fig.gestureElapsedSeconds >= 0) {
+        fig.gestureElapsedSeconds += dt;
+        var progress = fig.gestureElapsedSeconds / gestureDurationSeconds;
+        if (progress < 0.34) {
+          hand = ease(progress / 0.34);
+          fig.slide = fig.initialSlide + (fig.contactSlide - fig.initialSlide) * hand;
+        } else if (progress < 0.56) {
+          hand = 1;
+          fig.slide = fig.contactSlide * (1 - ease((progress - 0.34) / 0.22));
+        } else if (progress < 0.68) {
+          hand = 1;
+          var settleProgress = (progress - 0.56) / 0.12;
+          fig.slide = reduce ? 0 : -0.10 * Math.sin(settleProgress * Math.PI);
+        } else {
+          fig.slide = 0;
+          hand = 1 - ease((progress - 0.68) / 0.32);
+        }
+        if (progress < 0.75) {
+          fig.ty = 0;
+          fig.tp = -0.03;
+          fig.last = now;
+        }
+        if (progress >= 1) {
+          fig.gestureElapsedSeconds = -1;
+          if (fig.queue) startGesture(fig.queue);
+        }
       } else if (fig.slide < 1) fig.slide = Math.min(1, fig.slide + dt / 18);
-      var pose = armPose(hand, fig.mode, fig.slide);
-      gl.uniform1f(U.uHand, hand); gl.uniform1f(U.uSlide, fig.slide);
-      gl.uniform3fv(U.uE, pose.E); gl.uniform3fv(U.uW, pose.W); gl.uniform3fv(U.uHc, pose.C); gl.uniform3fv(U['uH[0]'], handBuf);
-      gl.uniform3fv(U.uAccent, accent);
+      if (hand > 0 || !restPoseUploaded) {
+        var pose = armPose(hand, fig.mode, fig.slide);
+        gl.uniform1f(U.uHand, hand);
+        gl.uniform3fv(U.uE, pose.E);
+        gl.uniform3fv(U.uW, pose.W);
+        gl.uniform3fv(U.uHc, pose.C);
+        gl.uniform3fv(U['uH[0]'], handBuf);
+        restPoseUploaded = hand === 0;
+      }
+      gl.uniform1f(U.uSlide, fig.slide);
       // spring toward target (slight overshoot feels alive)
-      var k = 46, damp = 10.5;
-      fig.vy += ((fig.ty - fig.yaw) * k - fig.vy * damp) * dt; fig.yaw += fig.vy * dt;
-      fig.vp += ((fig.tp - fig.pitch) * k - fig.vp * damp) * dt; fig.pitch += fig.vp * dt;
+      var stiffness = 92;
+      var damping = 15;
+      fig.vy += ((fig.ty - fig.yaw) * stiffness - fig.vy * damping) * dt;
+      fig.yaw += fig.vy * dt;
+      fig.vp += ((fig.tp - fig.pitch) * stiffness - fig.vp * damping) * dt;
+      fig.pitch += fig.vp * dt;
       fig.pulse *= Math.exp(-dt * 2.2);
 
-      updateCards(dt);
       gl.uniform2f(U.uRes, canvas.width, canvas.height);
       gl.uniform1f(U.uTime, time);
       gl.uniform2f(U.uLook, fig.yaw, fig.pitch);
@@ -578,26 +783,28 @@
       gl.uniform1f(U.uBreath, reduce ? 0 : Math.sin(time * 1.25) * 0.012);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // drop resolution if the device can't keep up
-      frames++; if (elapsed > interval * 1.5) slow++;
-      if (frames >= 15) {
-        if (slow > 7 && pixelBudget > 90000) { pixelBudget = Math.max(90000, Math.floor(pixelBudget * 0.7)); resize(); }
-        frames = 0; slow = 0;
+      sceneNeedsDraw = false;
+      if (!hasPersonalCards) adaptToFrameTime(now, elapsedMs, intervalMs);
+      var readingPreview = deck.open && !deck.els.length;
+      if (!readingPreview && (cardsMoving || fig.gestureElapsedSeconds >= 0 || now - fig.last < 1000)) {
+        raf = requestAnimationFrame(frame);
+      } else {
+        stop();
       }
-      raf = requestAnimationFrame(frame);
     }
     kick();
 
     return {
-      open: function () { deck.open = true; deck.pull = 0; },
-      close: function () { deck.open = false; },
+      open: function () { setDeckOpen(true); },
+      close: function () { setDeckOpen(false); },
       isOpen: function () { return deck.open; },
       setCards: setCards,
-      pushGlasses: function (mode) { if (fig.g < 0) startGesture(mode === 'middle' ? 'mid' : 'side'); },
+      pushGlasses: function (mode) { if (fig.gestureElapsedSeconds < 0) startGesture(mode === 'middle' ? 'mid' : 'side'); },
       nod: nod,
-      pulse: function () { fig.pulse = 1; },
+      pulse: pulse,
       destroy: function () {
         dead = true;
+        clearPress();
         stop();
         listeners.forEach(function (l) { l[0].removeEventListener(l[1], l[2], l[3]); });
         observers.forEach(function (o) { o.disconnect(); });

@@ -5,7 +5,7 @@
 .popButton>span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .popButton[aria-expanded=true] { background:#f2f2f5; }
 .popButton svg { flex:none; color:#8a8a92; }
-.toggle { flex:none; min-height:48px; padding:0 10px; border:0; border-right:1px solid #e6e6ea; background:none; font-size:14px; font-weight:700; letter-spacing:-.2px; white-space:nowrap; color:#9a9aa4; }
+.toggle { flex:none; min-height:48px; padding:0 10px; border:0; border-right:1px solid #e6e6ea; background:none; font-size:14px; font-weight:700; letter-spacing:-.2px; white-space:nowrap; color:var(--muted); }
 .toggle[aria-pressed=true] { color:var(--ink); background:#f2f2f5; }
 .helpWrap { flex:none; width:44px; border-right:0; }
 .helpWrap .popButton { justify-content:center; padding:0; color:#6d6d78; font-size:14px; font-weight:700; }

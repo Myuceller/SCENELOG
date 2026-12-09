@@ -3,7 +3,15 @@ import { getDatabasePool, type DatabaseClient, type DatabasePool } from "@/serve
 import { inTransaction } from "@/server/db/transaction";
 import { ApiError } from "@/server/http/errors";
 import type { ServerTiming } from "@/server/http/server-timing";
-import { emptyArchive, type ArchiveResponse, type ArchiveWrite, type RecordWrite, type RecordResponse, type WatchlistWrite, type WatchlistResponse } from "@/types/archive";
+import {
+  emptyArchive,
+  type ArchiveResponse,
+  type ArchiveWrite,
+  type RecordWrite,
+  type RecordResponse,
+  type WatchlistWrite,
+  type WatchlistResponse,
+} from "@/types/archive";
 import { writeSchema } from "./schema";
 
 // One statement gives GET a consistent snapshot during another device's save.
@@ -22,34 +30,71 @@ const READ_ARCHIVE = `
     ORDER BY l.position) FROM scenelog.viewing_logs l WHERE l.user_id = o.user_id), '[]'::jsonb)
   ) AS archive FROM scenelog.archive_owners o WHERE o.user_id = $1`;
 
-async function readStored(client: DatabaseClient, uid: string, timing?: ServerTiming): Promise<ArchiveResponse> {
-  const query = () => client.query(READ_ARCHIVE, [uid]);
+async function readStoredArchive(
+  client: DatabaseClient,
+  userId: string,
+  timing?: ServerTiming,
+): Promise<ArchiveResponse> {
+  const query = () => client.query(READ_ARCHIVE, [userId]);
   const { rows } = await (timing ? timing.measure("db_query", query) : query());
-  if (!rows.length) return { archive: emptyArchive(), revision: 0 };
-  const parsed = timing ? timing.measureSync("validate", () => writeSchema.safeParse(rows[0])) : writeSchema.safeParse(rows[0]);
-  if (!parsed.success) throw new ApiError(500, "ARCHIVE_INVALID", "저장된 기록을 읽지 못했습니다. 기록을 덮어쓰지 않고 중단했습니다.");
+  if (!rows.length) {
+    return { archive: emptyArchive(), revision: 0 };
+  }
+  const parsed = timing
+    ? timing.measureSync("validate", () => writeSchema.safeParse(rows[0]))
+    : writeSchema.safeParse(rows[0]);
+  if (!parsed.success) {
+    throw new ApiError(
+      500,
+      "ARCHIVE_INVALID",
+      "저장된 기록을 읽지 못했습니다. 기록을 덮어쓰지 않고 중단했습니다.",
+    );
+  }
   return parsed.data;
 }
 
-function databaseError(error: unknown): never {
-  if (error instanceof ApiError) throw error;
-  throw new ApiError(503, "DATABASE_UNAVAILABLE", "기록 저장소에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+function throwArchiveDatabaseError(error: unknown): never {
+  if (error instanceof ApiError) {
+    throw error;
+  }
+  throw new ApiError(
+    503,
+    "DATABASE_UNAVAILABLE",
+    "기록 저장소에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  );
 }
 
 export function createArchiveRepository(getDb: () => DatabasePool = getDatabasePool) {
   return {
-    async writeWatchlist(uid: string, body: WatchlistWrite): Promise<WatchlistResponse> {
+    async writeWatchlist(userId: string, body: WatchlistWrite): Promise<WatchlistResponse> {
       try {
-        return await inTransaction(getDb(), async client => {
+        return await inTransaction(getDb(), async (client) => {
           const movieId = body.saved ? body.movie.id : body.movieId;
-          await client.query("INSERT INTO scenelog.archive_owners (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [uid]);
-          const { rows: [current] } = await client.query<{
+          await client.query(
+            "INSERT INTO scenelog.archive_owners (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+            [userId],
+          );
+          const {
+            rows: [current],
+          } = await client.query<{
             revision: number;
-          }>(`SELECT revision::float8 AS revision
-            FROM scenelog.archive_owners WHERE user_id = $1 FOR UPDATE`, [uid]);
-          if (current.revision !== body.revision) throw new ApiError(409, "ARCHIVE_CONFLICT", "다른 창이나 기기에서 기록이 변경되었습니다. 최신 기록을 불러온 후 다시 저장해 주세요.");
+          }>(
+            `SELECT revision::float8 AS revision
+            FROM scenelog.archive_owners WHERE user_id = $1 FOR UPDATE`,
+            [userId],
+          );
+          if (current.revision !== body.revision) {
+            throw new ApiError(
+              409,
+              "ARCHIVE_CONFLICT",
+              "다른 창이나 기기에서 기록이 변경되었습니다. 최신 기록을 불러온 후 다시 저장해 주세요.",
+            );
+          }
           if (body.saved) {
-            const { rows: [result] } = await client.query<{ revision: number }>(`
+            const {
+              rows: [result],
+            } = await client.query<{ revision: number }>(
+              `
               WITH movie AS (
                 INSERT INTO scenelog.archive_movies (user_id, movie_id, position, metadata)
                 VALUES ($1, $2::jsonb->>'id', (SELECT COALESCE(max(position) + 1, 0) FROM scenelog.archive_movies WHERE user_id = $1), $2::jsonb)
@@ -60,10 +105,15 @@ export function createArchiveRepository(getDb: () => DatabasePool = getDatabaseP
                 ON CONFLICT (user_id, movie_id) DO NOTHING
               )
               UPDATE scenelog.archive_owners SET revision = revision + 1, updated_at = now()
-              WHERE user_id = $1 RETURNING revision::float8 AS revision`, [uid, JSON.stringify(body.movie)]);
+              WHERE user_id = $1 RETURNING revision::float8 AS revision`,
+              [userId, JSON.stringify(body.movie)],
+            );
             return { ...result, saved: true, movieId, movie: body.movie, removedMovie: false };
           }
-          const { rows: [result] } = await client.query<{ revision: number; removedMovie: boolean }>(`
+          const {
+            rows: [result],
+          } = await client.query<{ revision: number; removedMovie: boolean }>(
+            `
             WITH removed AS (
               DELETE FROM scenelog.watchlist WHERE user_id = $1 AND movie_id = $2 RETURNING movie_id
             ), unused_movie AS (
@@ -72,31 +122,54 @@ export function createArchiveRepository(getDb: () => DatabasePool = getDatabaseP
               RETURNING movie_id
             )
             UPDATE scenelog.archive_owners SET revision = revision + 1, updated_at = now()
-            WHERE user_id = $1 RETURNING revision::float8 AS revision, EXISTS (SELECT 1 FROM unused_movie) AS "removedMovie"`, [uid, movieId]);
+            WHERE user_id = $1 RETURNING revision::float8 AS revision, EXISTS (SELECT 1 FROM unused_movie) AS "removedMovie"`,
+            [userId, movieId],
+          );
           return { ...result, saved: false, movieId };
         });
-      } catch (error) { return databaseError(error); }
+      } catch (error) {
+        return throwArchiveDatabaseError(error);
+      }
     },
-    async writeLog(uid: string, body: RecordWrite): Promise<RecordResponse> {
+    async writeLog(userId: string, body: RecordWrite): Promise<RecordResponse> {
       try {
         return await inTransaction(getDb(), async (client) => {
-          await client.query("INSERT INTO scenelog.archive_owners (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [uid]);
+          await client.query(
+            "INSERT INTO scenelog.archive_owners (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+            [userId],
+          );
           // The same owner lock/revision is shared with full-archive writes.
-          const { rows: [current] } = await client.query<{
-            revision: number; log_movie_id: string | null;
-          }>(`SELECT revision::float8 AS revision,
+          const {
+            rows: [current],
+          } = await client.query<{
+            revision: number;
+            log_movie_id: string | null;
+          }>(
+            `SELECT revision::float8 AS revision,
             (SELECT movie_id FROM scenelog.viewing_logs WHERE user_id = $1 AND id = $2) AS log_movie_id
-            FROM scenelog.archive_owners WHERE user_id = $1 FOR UPDATE`, [uid, body.log.id]);
+            FROM scenelog.archive_owners WHERE user_id = $1 FOR UPDATE`,
+            [userId, body.log.id],
+          );
           if (current.revision !== body.revision) {
-            throw new ApiError(409, "ARCHIVE_CONFLICT", "다른 창이나 기기에서 기록이 변경되었습니다. 최신 기록을 불러온 후 다시 저장해 주세요.");
+            throw new ApiError(
+              409,
+              "ARCHIVE_CONFLICT",
+              "다른 창이나 기기에서 기록이 변경되었습니다. 최신 기록을 불러온 후 다시 저장해 주세요.",
+            );
           }
-          if (body.movie.id !== body.log.movieId || (current.log_movie_id !== null && current.log_movie_id !== body.movie.id)) {
+          if (
+            body.movie.id !== body.log.movieId ||
+            (current.log_movie_id !== null && current.log_movie_id !== body.movie.id)
+          ) {
             throw new ApiError(400, "INVALID_ARCHIVE", "기록의 영화 정보가 일치하지 않습니다.");
           }
           // Only the selected movie/log are upserted. Other rows and their order stay intact.
           // CTEs keep the mutation in a single DB round trip after the owner lock.
           const log = { ...body.log, createdAt: new Date(body.log.createdAt).toISOString() };
-          const { rows: [saved] } = await client.query<{ revision: number }>(`
+          const {
+            rows: [saved],
+          } = await client.query<{ revision: number }>(
+            `
             WITH saved_movie AS (
               INSERT INTO scenelog.archive_movies (user_id, movie_id, position, metadata)
               VALUES ($1, $2::jsonb->>'id',
@@ -122,47 +195,80 @@ export function createArchiveRepository(getDb: () => DatabasePool = getDatabaseP
             )
             UPDATE scenelog.archive_owners SET revision = revision + 1, updated_at = now()
             WHERE user_id = $1 AND EXISTS (SELECT 1 FROM saved_log)
-            RETURNING revision::float8 AS revision`, [uid, JSON.stringify(body.movie), JSON.stringify(log)]);
+            RETURNING revision::float8 AS revision`,
+            [userId, JSON.stringify(body.movie), JSON.stringify(log)],
+          );
           return { movie: body.movie, log, revision: saved.revision };
         });
-      } catch (error) { return databaseError(error); }
+      } catch (error) {
+        return throwArchiveDatabaseError(error);
+      }
     },
-    async read(uid: string, timing?: ServerTiming): Promise<ArchiveResponse> {
+    async read(userId: string, timing?: ServerTiming): Promise<ArchiveResponse> {
       try {
         const connect = () => getDb().connect();
         const client = await (timing ? timing.measure("db_connect", connect) : connect());
-        try { return await readStored(client, uid, timing); }
-        finally { client.release(); }
-      } catch (error) { return databaseError(error); }
+        try {
+          return await readStoredArchive(client, userId, timing);
+        } finally {
+          client.release();
+        }
+      } catch (error) {
+        return throwArchiveDatabaseError(error);
+      }
     },
-    async write(uid: string, body: ArchiveWrite): Promise<ArchiveResponse> {
+    async write(userId: string, body: ArchiveWrite): Promise<ArchiveResponse> {
       try {
         return await inTransaction(getDb(), async (client) => {
-          await client.query("INSERT INTO scenelog.archive_owners (user_id) VALUES ($1) ON CONFLICT DO NOTHING", [uid]);
+          await client.query(
+            "INSERT INTO scenelog.archive_owners (user_id) VALUES ($1) ON CONFLICT DO NOTHING",
+            [userId],
+          );
           // Also serializes two simultaneous first saves of the same user.
-          await client.query("SELECT revision FROM scenelog.archive_owners WHERE user_id = $1 FOR UPDATE", [uid]);
-          const current = await readStored(client, uid);
+          await client.query(
+            "SELECT revision FROM scenelog.archive_owners WHERE user_id = $1 FOR UPDATE",
+            [userId],
+          );
+          const current = await readStoredArchive(client, userId);
           if (current.revision !== body.revision) {
-            throw new ApiError(409, "ARCHIVE_CONFLICT", "다른 창이나 기기에서 기록이 변경되었습니다. 최신 기록을 불러온 후 다시 저장해 주세요.");
+            throw new ApiError(
+              409,
+              "ARCHIVE_CONFLICT",
+              "다른 창이나 기기에서 기록이 변경되었습니다. 최신 기록을 불러온 후 다시 저장해 주세요.",
+            );
           }
           // The current API replaces a personal archive. FK cascades remove old logs/watchlist.
-          await client.query("DELETE FROM scenelog.archive_movies WHERE user_id = $1", [uid]);
-          await client.query(`INSERT INTO scenelog.archive_movies (user_id, movie_id, position, metadata)
+          await client.query("DELETE FROM scenelog.archive_movies WHERE user_id = $1", [userId]);
+          await client.query(
+            `INSERT INTO scenelog.archive_movies (user_id, movie_id, position, metadata)
             SELECT $1, item->>'id', ordinality - 1, item
-            FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, ordinality)`, [uid, JSON.stringify(body.archive.catalog)]);
-          await client.query(`INSERT INTO scenelog.viewing_logs
+            FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, ordinality)`,
+            [userId, JSON.stringify(body.archive.catalog)],
+          );
+          await client.query(
+            `INSERT INTO scenelog.viewing_logs
             (user_id, id, movie_id, position, rating_tenths, watched_on, review, themes, tier, spoiler, created_at)
             SELECT $1, item->>'id', item->>'movieId', ordinality - 1,
               ((item->>'rating')::numeric * 10)::smallint, NULLIF(item->>'watchedOn', '')::date,
               item->>'review', item->'themes', item->>'tier', (item->>'spoiler')::boolean, (item->>'createdAt')::timestamptz
-            FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, ordinality)`, [uid, JSON.stringify(body.archive.logs)]);
-          await client.query(`INSERT INTO scenelog.watchlist (user_id, movie_id, position)
+            FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS entries(item, ordinality)`,
+            [userId, JSON.stringify(body.archive.logs)],
+          );
+          await client.query(
+            `INSERT INTO scenelog.watchlist (user_id, movie_id, position)
             SELECT $1, item, ordinality - 1
-            FROM jsonb_array_elements_text($2::jsonb) WITH ORDINALITY AS entries(item, ordinality)`, [uid, JSON.stringify(body.archive.watchlist)]);
-          await client.query("UPDATE scenelog.archive_owners SET revision = revision + 1, updated_at = now() WHERE user_id = $1", [uid]);
-          return await readStored(client, uid);
+            FROM jsonb_array_elements_text($2::jsonb) WITH ORDINALITY AS entries(item, ordinality)`,
+            [userId, JSON.stringify(body.archive.watchlist)],
+          );
+          await client.query(
+            "UPDATE scenelog.archive_owners SET revision = revision + 1, updated_at = now() WHERE user_id = $1",
+            [userId],
+          );
+          return await readStoredArchive(client, userId);
         });
-      } catch (error) { return databaseError(error); }
+      } catch (error) {
+        return throwArchiveDatabaseError(error);
+      }
     },
   };
 }

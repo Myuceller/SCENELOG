@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import type { FigureCard } from "@/lib/figure-cards";
 import styles from "./glass-figure.module.css";
 
-interface FigureHandle { setCards: (cards: FigureCard[]) => void; close: () => void; destroy: () => void }
+interface FigureHandle { open: () => void; setCards: (cards: FigureCard[]) => void; close: () => void; destroy: () => void }
 interface FigureOptions {
   accent: string; cards: FigureCard[]; hint: boolean; cardWidth: number;
   onCardClick: (index: number) => void; onToggle: (open: boolean) => void;
@@ -27,7 +27,7 @@ function loadFigureScript() {
   return loading;
 }
 
-export function GlassFigure({ cards, onCardClick, emptyHint }: { cards: FigureCard[]; onCardClick: (index: number) => void; emptyHint: string }) {
+export function GlassFigure({ cards, onCardClick, preview }: { cards: FigureCard[]; onCardClick: (index: number) => void; preview: ReactNode }) {
   const stage = useRef<HTMLDivElement>(null);
   const figure = useRef<FigureHandle | null>(null);
   // The figure is mounted once; it reads the latest cards and handler through these refs.
@@ -35,6 +35,24 @@ export function GlassFigure({ cards, onCardClick, emptyHint }: { cards: FigureCa
   const [open, setOpen] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [ready, setReady] = useState(false);
+
+  const trigger = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  const showingPreview = open && cards.length === 0;
+  const canOpenCards = ready || (unavailable && cards.length === 0);
+
+  useEffect(() => {
+    if (open) closeButton.current?.focus({ preventScroll: true });
+    else if (wasOpen.current) trigger.current?.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open]);
+
+  function toggleCards() {
+    if (unavailable) setOpen(!open);
+    else if (open) figure.current?.close();
+    else figure.current?.open();
+  }
 
   useEffect(() => { latest.current = { cards, onCardClick }; figure.current?.setCards(cards); }, [cards, onCardClick]);
 
@@ -90,11 +108,21 @@ export function GlassFigure({ cards, onCardClick, emptyHint }: { cards: FigureCa
     };
   }, []);
 
-  return <div className={styles.wrap}>
-    <div ref={stage} className={styles.stage} data-unavailable={unavailable || undefined} aria-busy={!ready && !unavailable} />
-    {open && <button className={styles.close} onClick={() => figure.current?.close()}><X size={18} />닫기</button>}
-    {unavailable
-      ? <p className={styles.hint} role="status">이 기기에서는 3D 화면을 표시할 수 없어요.</p>
-      : <p className={styles.hint} aria-live="polite">{!ready ? "취향 화면을 준비하고 있어요" : !cards.length ? emptyHint : open ? "카드를 누르면 자세히 볼 수 있어요" : "머리를 눌러 내 취향 카드를 열어 보세요"}</p>}
+  return <div className={styles.wrap} onKeyDown={event => {
+    if (unavailable && event.key === "Escape") setOpen(false);
+  }}>
+    <div className={styles.frame}>
+      <div ref={stage} className={styles.stage} data-unavailable={unavailable || undefined}
+        data-preview={showingPreview || undefined} aria-busy={!ready && !unavailable} />
+      {open && <button ref={closeButton} type="button" className={styles.close} onClick={toggleCards}><X size={18} />닫기</button>}
+      {showingPreview && <div className={styles.preview}>{preview}</div>}
+    </div>
+    {!open && canOpenCards && <button ref={trigger} type="button" className={styles.trigger} onClick={toggleCards}>
+      {cards.length ? "내 취향 카드 보기" : "취향 카드 예시 보기"}
+    </button>}
+    {!open && !canOpenCards && <p className={styles.hint} role="status">
+      {unavailable ? "이 기기에서는 3D 화면을 표시할 수 없어요." : "취향 화면을 준비하고 있어요"}
+    </p>}
+    {open && cards.length > 0 && <p className={styles.hint}>카드를 누르면 자세히 볼 수 있어요</p>}
   </div>;
 }

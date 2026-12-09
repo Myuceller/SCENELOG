@@ -1,6 +1,6 @@
 import type { ArchiveMovie } from "./archive-movies";
 import { josa } from "./korean";
-import { latestLogs, type AccountId, type FilmLog, type ThemeKey } from "./scene-model";
+import { getLatestLogsByMovie, type AccountId, type FilmLog, type ThemeKey } from "./scene-model";
 import type { TasteFilm } from "./taste-profile";
 
 /** Fewer ratings than this and any "pattern" would be a coincidence. */
@@ -25,7 +25,12 @@ export interface TasteInsight {
   /** `base` is drawn as a marker, `value` as the filled bar. */
   compare?: { base: number; value: number; baseLabel: string; valueLabel: string };
   bars?: { label: string; average: number }[];
-  rank?: { liked: RankRow[]; watched: RankRow[]; foot: string };
+  rank?: {
+    liked: RankRow[];
+    watched: RankRow[];
+    criteria: { liked: string; watched: string };
+    foot: string;
+  };
   films: TasteFilm[];
   stats: [string, string][];
 }
@@ -60,7 +65,12 @@ export function groupFilms(films: TasteFilm[], keys: (film: TasteFilm) => (strin
   for (const film of films) {
     for (const key of new Set(keys(film))) {
       if (key === null) continue;
-      map.set(key, [...(map.get(key) ?? []), film]);
+      const members = map.get(key);
+      if (members) {
+        members.push(film);
+      } else {
+        map.set(key, [film]);
+      }
     }
   }
   return [...map].map(([name, members]) => {
@@ -87,6 +97,10 @@ const genreRank: InsightBuilder = context => {
     sentence: "", films: top.films, stats: [],
     rank: {
       liked: likedGenres.slice(0, 5).map(rowOf), watched: watchedGenres.slice(0, 5).map(rowOf),
+      criteria: {
+        liked: "별점을 남긴 영화가 2편 이상인 장르를 비교해요. 편수가 적을수록 내 전체 평균에 가깝게 조정한 점수순이고, 동점이면 편수가 많은 장르가 앞서요.",
+        watched: "장르별로 별점을 남긴 영화가 많은 순서예요. 편수가 같으면 평균 별점이 높은 장르가 앞서요.",
+      },
       foot: most.name !== top.name ? `${josa(most.name, "은", "는")} 가장 많이 봤지만, 가장 좋아한 건 ${josa(top.name, "이에요", "예요")}.` : `가장 많이 본 ${josa(top.name, "이", "가")} 가장 좋아한 장르이기도 해요.`,
     },
   }];
@@ -198,13 +212,16 @@ const weekendOrWeekday: InsightBuilder = context => {
 };
 
 const bestFilm: InsightBuilder = context => {
-  const ranked = byRating(context.rated), top = ranked[0];
+  const rankedFilms = byRating(context.rated);
+  const highestRating = rankedFilms[0].log.rating!;
+  const highestRatedFilms = rankedFilms.filter(film => film.log.rating === highestRating);
+  const filmCount = highestRatedFilms.length;
   return [{
-    id: "best", hue: 8, label: "가장 높게 준 영화", short: "최고의 한 편", big: one(top.log.rating!), name: top.movie.title,
-    sentence: `가장 높게 준 영화는 ${josa(top.movie.title, "이에요", "예요")}`,
-    compare: vsAverage(context, top.log.rating!, top.movie.title),
-    films: ranked.slice(0, 3),
-    stats: [["내 별점", star(top.log.rating!)], top.movie.director ? ["감독", top.movie.director] : ["개봉", top.movie.year === null ? "미정" : `${top.movie.year}년`]],
+    id: "best", hue: 8, label: "가장 높게 준 영화", short: "최고점 영화",
+    big: `${one(highestRating)}점`, name: `${filmCount}편`,
+    sentence: `별점을 남긴 ${context.rated.length}편 중 ${filmCount}편에 가장 높은 점수를 줬어요.`,
+    films: highestRatedFilms,
+    stats: [],
   }];
 };
 
@@ -216,7 +233,7 @@ export const ANALYSES: InsightBuilder[] = [
 /** Every card is derived from the user's own records; a card is skipped, never faked, when the evidence is thin. */
 export function buildTasteInsights(movies: ArchiveMovie[], logs: FilmLog[], user: AccountId, analyses: InsightBuilder[] = ANALYSES) {
   const catalog = new Map(movies.map(movie => [movie.id, movie]));
-  const rated: TasteFilm[] = latestLogs(logs, user).flatMap(log => {
+  const rated: TasteFilm[] = getLatestLogsByMovie(logs, user).flatMap(log => {
     const movie = catalog.get(log.movieId);
     return movie && log.rating !== null ? [{ movie, log }] : [];
   });

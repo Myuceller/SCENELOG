@@ -24,6 +24,9 @@
 .confirmation > svg { color: #28734a; }
 
 .welcome { min-height: 100svh; display: grid; justify-items: center; align-content: center; gap: 32px; padding: 40px 20px; background: #f5f3ee; color: #222; }
+.welcome, .sessionLoading, :global(body):has(.welcome) :global(.skip-link) { font-family: system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+.welcome[hidden], .welcome:not([hidden]) ~ .sessionLoading { display: none; }
+.sessionLoading { width: min(680px, calc(100% - 40px)); margin: 36px auto; }
 .brand { color: inherit; text-decoration: none; font-size: 32px; font-weight: 800; letter-spacing: -1.5px; }
 .brand span { font-size: 14px; vertical-align: top; margin-left: 4px; }
 .loginCard { width: min(100%, 440px); padding: 32px; background: #fff; border: 1px solid #dedbd5; }

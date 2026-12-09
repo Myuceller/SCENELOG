@@ -1,7 +1,7 @@
 .calendar { margin-top:4px; }
-.weekdays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); color:#7c7c7c; font-size:var(--fs-10); font-weight:600; letter-spacing:1px; margin-bottom:10px; }
+.weekdays { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); color:var(--muted); font-size:var(--fs-10); font-weight:600; letter-spacing:1px; margin-bottom:10px; }
 .weekdays>span { padding:9px 12px; }
-.weekdays>span:first-child { color:#e34622; }
+.weekdays>span:first-child { color:#c43b1d; }
 .grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); border-top:1px solid #ddd; border-left:1px solid #ddd; }
 .day,.empty { aspect-ratio:.88; min-width:0; border:0; border-bottom:1px solid #ddd; border-right:1px solid #ddd; position:relative; padding:0; background:#fff; text-align:left; }
 .empty { background:#f0f0f0; }
@@ -13,7 +13,7 @@
 .shade { position:absolute; inset:0; background:linear-gradient(180deg,#0004,transparent 28%,transparent 55%,#0009); }
 .number { position:absolute; top:10px; left:10px; font-size:var(--fs-12); font-weight:550; width:25px; height:25px; border-radius:8px; display:grid; place-items:center; z-index:1; }
 .hasPoster .number { color:#fff; background:#0003; backdrop-filter:blur(6px); }
-.today .number { background:var(--accent); color:#fff; }
+.today .number { background:#c43b1d; color:#fff; }
 .more { position:absolute; top:12px; right:10px; color:#fff; background:#0005; backdrop-filter:blur(6px); border:1px solid #ffffff33; border-radius:6px; padding:3px 6px; font-size:var(--fs-10); }
 .caption { position:absolute; bottom:11px; left:12px; right:12px; color:white; display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .caption strong { font-size:var(--fs-11); font-weight:550; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

@@ -1,10 +1,6 @@
 .statusBadges { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .statusBadge { display:inline-flex; align-items:center; min-height:26px; padding:3px 10px; border-radius:999px; background:#f0f0f3; color:#63636e; font-size:var(--fs-12); font-weight:700; line-height:1.4; }
 .statusBadge[data-complete=true] { background:#fff0eb; color:#b83113; }
-.description { margin:0 0 4px; }
-.description>p { margin:0; }
-.clamped { display:-webkit-box; -webkit-line-clamp:3; line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
-.moreButton { margin-top:6px; padding:6px 0; border:0; background:none; font-size:var(--fs-12); font-weight:700; color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
 .ratingHeading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:20px 0 4px; }
 .ratingTitle { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; min-width:0; }
 .ratingHeading>.later { margin-left:auto; }

@@ -1,16 +1,14 @@
 "use client";
 import { useEffect } from "react";
 import { useSupabaseUser } from "@/hooks/use-supabase-user";
+import { safeAuthReturnPath } from "@/lib/supabase/auth-return-path";
 import { LoginScreen } from "./login-screen";
 
 export function LoginPage() {
   const session = useSupabaseUser();
   useEffect(() => {
     if (!session.user) return;
-    const next = new URLSearchParams(location.search).get("next") || "/app";
-    // Restrict return destinations to this application's known routes.
-    const allowed = /^\/(app(?:[?#].*)?|movies\/[1-9]\d*|films|community)$/.test(next) && !next.includes("\\");
-    location.replace(allowed ? next : "/app");
+    location.replace(safeAuthReturnPath(new URLSearchParams(location.search).get("next")));
   }, [session.user]);
   return <LoginScreen error={session.error} />;
 }

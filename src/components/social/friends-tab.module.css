@@ -1,12 +1,14 @@
 .page { padding:36px 0 64px; }
 .heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:28px; }
-.eyebrow { font-size:11px; color:#777781; letter-spacing:1.5px; }
+.eyebrow { font-size:11px; color:var(--muted); letter-spacing:1.5px; }
 .heading h1 { margin:12px 0 0; font-size:clamp(28px,4vw,42px); letter-spacing:-1.6px; font-weight:650; }
 .heading em { font-style:normal; color:var(--accent); }
 .settings { display:flex; align-items:center; gap:8px; padding:12px 16px; border-radius:999px; background:var(--soft); color:var(--ink); text-decoration:none; font-size:13px; white-space:nowrap; }
 .toolbar { display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-bottom:24px; }
-.tabs { display:flex; gap:4px; padding:4px; border-radius:999px; background:var(--soft); }
+.navigation { margin-bottom:20px; max-width:100%; overflow-x:auto; scrollbar-width:thin; }
+.tabs { display:flex; width:max-content; min-width:min(100%,560px); gap:4px; padding:4px; border-radius:999px; background:var(--soft); }
 .tabs button { position:relative; border:0; padding:10px 17px; border-radius:999px; background:none; color:#6b6b75; font:inherit; font-size:13px; cursor:pointer; }
+.tabs button { flex:1; white-space:nowrap; }
 .tabs button[aria-pressed=true] { background:var(--ink); color:#fff; }
 .search { display:flex; align-items:center; gap:10px; min-width:0; width:320px; max-width:100%; padding:0 14px; border-radius:999px; background:var(--soft); color:#777; }
 .search input { flex:1; width:100%; min-width:0; height:48px; border:0; background:none; font:inherit; font-size:13px; }
@@ -27,8 +29,7 @@
 .action:focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
 .state { display:inline-flex; align-items:center; gap:5px; color:#777781; font-size:12px; white-space:nowrap; }
 .searchHeading { margin:0 0 20px; font-size:16px; }
-.refresh { border:0; border-radius:999px; padding:10px 14px; background:var(--soft); color:var(--ink); font:inherit; font-size:12px; cursor:pointer; }
-.empty { padding:48px 20px; text-align:center; color:#777781; font-size:14px; }
+.empty { padding:48px 20px; text-align:center; color:var(--muted); font-size:14px; }
 .empty button { display:inline-flex; align-items:center; gap:5px; margin-top:12px; border:0; border-radius:999px; padding:12px 18px; background:var(--ink); color:#fff; cursor:pointer; }
 .record { min-width:0; background:#fff; border:1px solid #e8e8ec; border-radius:20px; padding:20px; }
 .recordOwner { display:flex; align-items:center; gap:10px; width:100%; padding:0 0 16px; border:0; background:none; text-align:left; font:inherit; color:var(--ink); cursor:pointer; }
@@ -49,11 +50,11 @@
 .counts b { display:block; margin-top:8px; font-size:22px; text-align:center; }
 .profileRecords { display:grid; gap:12px; }
 .private { display:flex; align-items:center; justify-content:center; gap:10px; padding:30px 0; color:#777781; font-size:14px; }
-.pagination { display:flex; justify-content:center; align-items:center; gap:16px; margin:28px 0 0; font-size:13px; color:#777781; }
+.pagination { display:flex; justify-content:center; align-items:center; gap:16px; margin:28px 0 0; font-size:13px; color:var(--muted); }
 .pagination button { display:grid; place-items:center; width:44px; height:44px; border:0; border-radius:50%; background:var(--soft); color:var(--ink); cursor:pointer; }
 .pagination button:disabled { opacity:.35; cursor:default; }
 .error { color:#b42318; font-size:13px; line-height:1.8; margin:16px 0; }
 .error button { margin-left:8px; border:0; background:var(--soft); padding:8px 12px; border-radius:999px; color:var(--ink); cursor:pointer; }
 .page button:focus-visible,.page a:focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
 @media(max-width:800px) { .people,.recordGrid { grid-template-columns:1fr; }.toolbar { gap:14px; }.search { width:100%; } }
-@media(max-width:520px) { .page { padding-top:24px; }.heading { align-items:flex-start; }.settings { padding:10px; font-size:12px; gap:5px; }.eyebrow { font-size:9px; }.tabs { width:100%; }.tabs button { position:relative; flex:1; padding:10px 8px; font-size:12px; white-space:nowrap; }.person,.record { padding:16px; }.person { gap:10px; }.counts { gap:16px; } }
+@media(max-width:520px) { .page { padding-top:24px; }.heading { align-items:flex-start; }.settings { padding:10px; font-size:12px; gap:5px; }.eyebrow { font-size:9px; }.tabs button { padding:10px 12px; font-size:12px; }.person,.record { padding:16px; }.person { gap:10px; }.counts { gap:16px; } }

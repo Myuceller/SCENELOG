@@ -22,8 +22,23 @@ test("분석 카드는 피규어 카드에 제목·큰 숫자·짧은 통계로 
   assert.equal(like.title, "드라마");
   assert.deepEqual(like.lines, ["4.5", "평균 별점 ★ 4.5", "최고작 영화 a ★5.0"]);
   const rank = cards[insights.findIndex(item => item.id === "rank")];
-  assert.equal(rank.lines[0], "1위");
-  assert.ok(rank.lines.every(line => line.length > 0) && rank.lines.length <= 4);
+  assert.equal(rank.title, "좋아한 순");
+  assert.deepEqual(rank.lines, ["1위 드라마"]);
+});
+
+test("장르 미리보기의 각 순위에 이름이 붙고 최고점은 한 번만 나온다", () => {
+  const movies = [
+    movie("a", ["음악"]), movie("b", ["음악"]), movie("c", ["로맨스"]),
+    movie("d", ["로맨스"]), movie("e", ["코미디"]), movie("f", ["코미디"]),
+  ];
+  const ratings = [4.7, 4.7, 4.7, 4.7, 3, 3];
+  const { insights } = buildTasteInsights(movies, movies.map((movie, index) => log(movie.id, ratings[index])), "guma");
+  const cards = buildFigureCards(insights);
+  const rank = cards[insights.findIndex(insight => insight.id === "rank")];
+  assert.deepEqual(rank.lines, ["1위 음악", "2위 로맨스", "3위 코미디"]);
+  const highest = cards[insights.findIndex(insight => insight.id === "best")];
+  assert.equal(highest.title, "4.7점 · 4편");
+  assert.deepEqual(highest.lines, ["영화 a", "영화 b", "영화 c", "외 1편"]);
 });
 
 test("분석할 근거가 부족하면 카드가 없다", () => {

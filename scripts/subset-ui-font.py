@@ -77,6 +77,9 @@ def build():
         union.update(points)
         ranges = unicode_ranges(points)
         rules.append(f'@font-face {{ font-family:"{FAMILY}"; src:url("/fonts/ui/{filename}") format("woff2"); font-weight:100 900; font-style:normal; font-display:swap; unicode-range:{ranges}; }}')
+        if label == "core":
+            # Film titles use the core glyphs plus the device font for rare characters.
+            rules.append(f'@font-face {{ font-family:"SceneLog Catalog"; src:url("/fonts/ui/{filename}") format("woff2"); font-weight:100 900; font-style:normal; font-display:swap; }}')
         manifest["subsets"].append({"file": filename, "bytes": len(data), "unicodeRange": ranges, "codepoints": len(points)})
     assert union == covered
     CSS.write_text("\n".join(rules) + "\n")

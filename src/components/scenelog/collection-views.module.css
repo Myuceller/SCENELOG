@@ -37,7 +37,7 @@
 .rewatch { display:inline-flex; align-items:center; gap:4px; min-height:48px; padding:0; border:0; background:none; font-size:var(--fs-14); font-weight:700; color:var(--ink); }
 .rewatch:hover { color:var(--accent); }
 
-.empty { margin:0; padding:40px 0; border-bottom:1px solid #e1e1e6; color:#8a8a92; font-size:var(--fs-14); line-height:1.8; text-align:center; }
+.empty { margin:0; padding:40px 0; border-bottom:1px solid #e1e1e6; color:var(--muted); font-size:var(--fs-14); line-height:1.8; text-align:center; }
 
 @media(min-width:700px) {
   .search { max-width:560px; }
@@ -57,4 +57,4 @@
 .pagination button[aria-current=page] { background:var(--ink); color:#fff; }
 .pagination button:disabled { opacity:.35; cursor:default; }
 .pagination button:focus-visible, .resultCount:focus-visible { outline:2px solid #e84b29; outline-offset:4px; }
-@media(max-width:520px) { .pagination { gap:4px; }.pagination button { min-width:34px; padding:0 7px; } }
+@media(max-width:520px) { .pagination { gap:4px; }.pagination button { padding:0 7px; } }

@@ -2,9 +2,10 @@ import type { ApiErrorResponse } from "@/types/api";
 import type { MovieDetail, MovieListResponse } from "@/types/movie";
 
 /** 브라우저는 같은 도메인의 Next.js API만 호출합니다. */
-export async function fetchMovies(query: string, page: number, signal: AbortSignal): Promise<MovieListResponse> {
+export async function fetchMovies(query: string, page: number, signal: AbortSignal, scope?: "korea"): Promise<MovieListResponse> {
   const params = new URLSearchParams({ page: String(page) });
   if (query) params.set("query", query);
+  else if (scope) params.set("scope", scope);
   const response = await fetch(`/api/movies?${params}`, { signal });
   if (!response.ok) {
     const body: ApiErrorResponse = await response.json();

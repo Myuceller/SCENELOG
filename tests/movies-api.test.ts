@@ -75,9 +75,33 @@ test("공백 검색어는 인기 영화로 처리", async () => {
   assert.ok(calls.some(({ url }) => url.pathname.endsWith("/movie/popular")));
 });
 
+test("국내 목록은 한국 공개일을 기준으로 이미 공개된 영화를 인기순으로 조회한다", async () => {
+  const calls = mockTmdb({ ...listing, page: 2 });
+  const response = await listMovies(request("?scope=korea&page=2"));
+  assert.equal(response.status, 200);
+  const discover = calls.find(({ url }) => url.pathname.endsWith("/discover/movie"));
+  assert.ok(discover);
+  assert.equal(discover.url.searchParams.get("region"), "KR");
+  assert.equal(discover.url.searchParams.get("sort_by"), "popularity.desc");
+  assert.equal(discover.url.searchParams.get("page"), "2");
+  assert.equal(discover.url.searchParams.get("release_date.lte"),
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
+  assert.equal(discover.init?.next?.revalidate, 300);
+  assert.equal((await response.json()).pagination.page, 2);
+});
+
+test("국내 목록에서 검색해도 국내 공개 여부로 검색 결과를 제한하지 않는다", async () => {
+  const calls = mockTmdb();
+  assert.equal((await listMovies(request("?scope=korea&query=parasite"))).status, 200);
+  const search = calls.find(({ url }) => url.pathname.endsWith("/search/movie"));
+  assert.ok(search);
+  assert.equal(search.url.searchParams.get("query"), "parasite");
+  assert.equal(search.url.searchParams.has("region"), false);
+});
+
 test("잘못된 페이지, 중복 파라미터, 긴 검색어는 외부 호출 전에 거부", async () => {
   const calls = mockTmdb();
-  for (const query of ["?page=0", "?page=501", "?page=1.5", "?page=NaN", "?page=1e2", "?page=", "?page=1&page=2", "?query=a&query=b", `?query=${"a".repeat(101)}`]) {
+  for (const query of ["?page=0", "?page=501", "?page=1.5", "?page=NaN", "?page=1e2", "?page=", "?page=1&page=2", "?query=a&query=b", "?scope=unknown", "?scope=korea&scope=korea", `?query=${"a".repeat(101)}`]) {
     const response = await listMovies(request(query));
     assert.equal(response.status, 400, query);
     assert.equal((await response.json()).error.code, "INVALID_QUERY");

@@ -9,15 +9,15 @@ type Result = { key: string } & (
   | { status: "error"; message: string }
 );
 
-export function useMovies(query: string, page: number, enabled = true) {
+export function useMovies(query: string, page: number, enabled = true, scope?: "korea") {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
-  const key = JSON.stringify([query, page, attempt]);
+  const key = JSON.stringify([query, page, attempt, scope]);
 
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    fetchMovies(query, page, controller.signal)
+    fetchMovies(query, page, controller.signal, scope)
       .then((data) => {
         if (!controller.signal.aborted) setResult({ key, status: "success", data });
       })
@@ -27,7 +27,7 @@ export function useMovies(query: string, page: number, enabled = true) {
         }
       });
     return () => controller.abort();
-  }, [query, page, key, enabled]);
+  }, [query, page, key, enabled, scope]);
 
   return {
     result: result?.key === key ? result : null,

@@ -185,7 +185,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
     }).catch(() => { if (!controller.signal.aborted) setToast("영화 상세를 불러오지 못했어요. 다시 검색해 주세요."); });
     return () => controller.abort();
   }, [checkingSession, isGuest]);
-  const catalog = useMovies(apiQuery, page, libraryMode === "tmdb" && view === "discover" && filter === "all");
+  const catalog = useMovies(apiQuery, page, libraryMode === "tmdb" && view === "discover" && filter === "all", "korea");
   const pickerCatalog = useMovies(pickerApiQuery, pickerPage, libraryMode === "tmdb" && picker);
   useEffect(() => {
     const timer = setTimeout(() => { setApiQuery(query.trim()); setPickerApiQuery(pickerQuery.trim()); }, 300);
@@ -422,7 +422,7 @@ function SceneLogWorkspace({ store, user, checkingSession = false }: { store: Wo
                 </button>
               ))}
             </div>
-            <span>CURATED LIBRARY <SlidersHorizontal size={14} /></span>
+            {filter === "all" && libraryMode === "tmdb" && !query.trim() && !apiQuery && <span className={styles.catalogOrdering}>국내 공개작 · TMDB 인기순</span>}
           </div>
           {libraryMode === "tmdb" && filter === "all" && <CatalogFeedback result={catalog.result} onRetry={catalog.retry} onDemo={() => changeLibrary("sample")} />}
           <div className={styles.movieGrid}>
